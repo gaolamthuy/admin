@@ -20,6 +20,7 @@ import {
 import { Eye, MoreHorizontal, Printer } from 'lucide-react';
 import React, { useState, useMemo } from 'react';
 import { ProductCard as ProductCardType, ProductCardProps } from '@/types';
+import { ProductImage } from './ProductImage';
 
 /**
  * Interface mở rộng cho ProductCard với price difference data
@@ -225,11 +226,7 @@ const ProductCardComponent: React.FC<
   const product = productData as ProductCardType;
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
-  // Memoize imageUrl và formattedPrice để tránh recalculate mỗi render
-  const imageUrl = useMemo(
-    () => product.images?.[0] || '/placeholder-product.png',
-    [product.images]
-  );
+  // Memoize formattedPrice để tránh recalculate mỗi render
   const formattedPrice = useMemo(
     () =>
       new Intl.NumberFormat('vi-VN', {
@@ -260,15 +257,10 @@ const ProductCardComponent: React.FC<
         {/* Image Container with Overlay */}
         <div className="relative aspect-square overflow-hidden">
           {/* Product Image - Optimized loading */}
-          <img
-            src={imageUrl}
+          <ProductImage
+            src={product.images?.[0]}
             alt={product.full_name || product.name || 'Product'}
             className="w-full h-full object-cover"
-            loading="lazy"
-            decoding="async"
-            onError={e => {
-              (e.target as HTMLImageElement).src = '/placeholder-product.png';
-            }}
           />
 
           {/* Overlay Labels - Đã bỏ badge chênh lệch giá */}

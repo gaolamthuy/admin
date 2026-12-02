@@ -59,8 +59,10 @@ describe('ProductCard Component', () => {
 
       renderWithProviders(<ProductCard product={product} />);
 
-      const image = screen.getByAltText('Test Product Full Name');
-      expect(image).toHaveAttribute('src', '/placeholder-product.png');
+      const placeholder = screen.getByRole('img', {
+        name: 'Test Product Full Name',
+      });
+      expect(placeholder.tagName).not.toBe('IMG');
     });
 
     it('renders formatted price', () => {

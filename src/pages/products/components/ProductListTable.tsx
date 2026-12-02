@@ -49,6 +49,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { PriceEditDialog } from './PriceEditDialog';
+import { ProductImage } from './ProductImage';
 import type { UpdateProductPriceResult } from '../hooks/useUpdateProductPrice';
 import type { CostAnalysis, PricingInfo, CalculateFromPo } from '@/types';
 import { formatDate, formatDateTime, formatTimeAgo } from '@/utils/date';
@@ -391,7 +392,6 @@ const ProductRow: React.FC<{
 }) => {
   const [isPrintModalOpen, setIsPrintModalOpen] = React.useState(false);
   const [isPriceDialogOpen, setIsPriceDialogOpen] = React.useState(false);
-  const imageUrl = product.images?.[0] || '/placeholder-product.png';
 
   // Check nếu sản phẩm được KV cập nhật trong 24h gần nhất
   const isRecentlyModified = (() => {
@@ -558,67 +558,6 @@ const ProductRow: React.FC<{
     return <span className="text-muted-foreground text-xs">-</span>;
   };
 
-  const renderPrice = () => {
-    const pi = product.pricing_info;
-    if (!pi) {
-      return (
-        <span className="font-medium">
-          {Number(product.base_price).toLocaleString()} VNĐ
-        </span>
-      );
-    }
-    return (
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="font-medium">
-              {pi.base_price.toLocaleString()} VNĐ
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="left" className="max-w-xs">
-            <div className="space-y-1 text-xs">
-              <div className="flex justify-between gap-4">
-                <span className="text-muted-foreground">Giá bán:</span>
-                <span className="font-medium tabular-nums">
-                  {pi.base_price.toLocaleString()} đ
-                </span>
-              </div>
-              {pi.glt_baseprice_markup > 0 && (
-                <div className="flex justify-between gap-4">
-                  <span className="text-muted-foreground">Markup:</span>
-                  <span className="tabular-nums">
-                    +{pi.glt_baseprice_markup.toLocaleString()} đ
-                  </span>
-                </div>
-              )}
-              {pi.new_baseprice_suggestion !== null && (
-                <div className="flex justify-between gap-4 border-t pt-1">
-                  <span className="text-muted-foreground">Đề xuất:</span>
-                  <span className="font-semibold tabular-nums">
-                    {pi.new_baseprice_suggestion.toLocaleString()} đ
-                  </span>
-                </div>
-              )}
-              {pi.child_unit_prices && pi.child_unit_prices.length > 0 && (
-                <div className="border-t pt-1 space-y-0.5">
-                  <span className="text-muted-foreground">Đơn vị con:</span>
-                  {pi.child_unit_prices.map(cu => (
-                    <div key={cu.code} className="flex justify-between gap-4">
-                      <span className="text-muted-foreground">{cu.code}</span>
-                      <span className="tabular-nums">
-                        {cu.base_price.toLocaleString()} đ
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    );
-  };
-
   const renderChangelog = () => {
     // Chỉ theo dõi thay đổi giá vốn (cost) — hiển thị 3 lần gần nhất trong popover
     const costChanges = [...(product.changelog?.cost ?? [])].sort(
@@ -764,14 +703,11 @@ const ProductRow: React.FC<{
       <>
         <div className="border rounded-lg p-3 space-y-2">
           <div className="flex items-start gap-3">
-            <img
-              src={imageUrl}
+            <ProductImage
+              src={product.images?.[0]}
               alt={product.full_name || product.name}
               className="w-12 h-12 rounded object-cover shrink-0"
-              loading="lazy"
-              onError={e => {
-                (e.target as HTMLImageElement).src = '/placeholder-product.png';
-              }}
+              iconClassName="h-5 w-5"
             />
             <div className="flex-1 min-w-0">
               <div className="font-medium text-sm line-clamp-1 flex items-center gap-1.5">
@@ -875,14 +811,11 @@ const ProductRow: React.FC<{
             className="block shrink-0"
             onClick={e => e.stopPropagation()}
           >
-            <img
-              src={imageUrl}
+            <ProductImage
+              src={product.images?.[0]}
               alt={product.full_name || product.name}
               className="w-10 h-10 rounded object-cover hover:ring-2 hover:ring-primary/40 transition-shadow"
-              loading="lazy"
-              onError={e => {
-                (e.target as HTMLImageElement).src = '/placeholder-product.png';
-              }}
+              iconClassName="h-4 w-4"
             />
           </Link>
         </TableCell>
