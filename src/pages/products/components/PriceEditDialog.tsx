@@ -214,7 +214,7 @@ export const PriceEditDialog: React.FC<PriceEditDialogProps> = ({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Chỉnh sửa giá</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="break-words">
             <span className="font-semibold">{productName}</span>
             {productCode && (
               <span className="text-xs text-muted-foreground ml-2 font-mono">
@@ -226,7 +226,7 @@ export const PriceEditDialog: React.FC<PriceEditDialogProps> = ({
 
         {phase === 'success' && result ? (
           /* ── Màn hình thành công ── */
-          <div className="space-y-4 py-2">
+          <div className="min-w-0 space-y-4 py-2">
             <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
               <CheckCircle2 className="h-5 w-5" />
               <span className="font-medium">
@@ -263,7 +263,7 @@ export const PriceEditDialog: React.FC<PriceEditDialogProps> = ({
                     const diff = row.new - row.old;
                     return (
                       <TableRow key={row.label}>
-                        <TableCell className="font-medium">
+                        <TableCell className="whitespace-normal break-words font-medium">
                           {row.label}
                         </TableCell>
                         <TableCell className="font-mono text-sm">
@@ -308,7 +308,7 @@ export const PriceEditDialog: React.FC<PriceEditDialogProps> = ({
           </div>
         ) : phase === 'error' ? (
           /* ── Màn hình lỗi ── */
-          <div className="space-y-4 py-2">
+          <div className="min-w-0 space-y-4 py-2">
             <div className="flex items-start gap-2 text-destructive">
               <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -327,7 +327,7 @@ export const PriceEditDialog: React.FC<PriceEditDialogProps> = ({
           </div>
         ) : (
           /* ── Màn hình nhập / đang cập nhật ── */
-          <div className="space-y-4 py-2">
+          <div className="min-w-0 space-y-4 py-2">
             {/* Chuỗi công thức — 1 input: Giá nhập PO */}
             <div className="rounded-lg border p-3 space-y-2">
               <div className="flex items-center gap-2">
@@ -489,7 +489,7 @@ export const PriceEditDialog: React.FC<PriceEditDialogProps> = ({
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <TableRow className="cursor-help">
-                              <TableCell className="font-medium">
+                              <TableCell className="whitespace-normal break-words font-medium">
                                 <span className="inline-flex items-center gap-1">
                                   {cu.full_name}
                                   <Info className="h-3 w-3 text-muted-foreground/60" />
