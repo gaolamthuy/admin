@@ -10,6 +10,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   usePurchaseOrder,
   usePurchaseOrderDetails,
+  PurchaseOrderDetail,
   PurchaseOrderDetailItem,
 } from '@/hooks/usePurchaseOrders';
 import { useIsAdmin } from '@/hooks/useAuth';
@@ -24,7 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Loader2, ArrowLeft, Receipt, Eye, EyeOff } from 'lucide-react';
+import { Loader2, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { formatDate } from '@/utils/date';
 import { useState } from 'react';
 
@@ -99,8 +100,9 @@ export const PurchaseOrderShow = () => {
   const detailItems = purchaseOrder.details || details;
 
   // Type helper: kiểm tra xem detail có phải từ view JSONB (PurchaseOrderDetailItem) không
-  const isViewItem = (d: any): d is PurchaseOrderDetailItem =>
-    'glt_status' in d;
+  const isViewItem = (
+    d: PurchaseOrderDetailItem | PurchaseOrderDetail
+  ): d is PurchaseOrderDetailItem => 'glt_status' in d;
 
   return (
     <div className="container mx-auto py-6 space-y-6">

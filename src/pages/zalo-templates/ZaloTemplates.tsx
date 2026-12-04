@@ -55,11 +55,13 @@ export function ZaloTemplates() {
         .limit(6);
 
       if (error) throw error;
-      return (rows ?? []).map((row: any) => ({
-        id: String(row.id),
-        label: row.title_public || row.id,
-        imageUrl: getPricetableUrl(row.title),
-      }));
+      return (rows ?? []).map(
+        (row: { id: number; title: string; title_public: string | null }) => ({
+          id: String(row.id),
+          label: row.title_public || String(row.id),
+          imageUrl: getPricetableUrl(row.title),
+        })
+      );
     },
     enabled: !!session,
     staleTime: 5 * 60 * 1000,

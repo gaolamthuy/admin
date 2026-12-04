@@ -131,7 +131,7 @@ export const useSuppliers = (open: boolean) => {
             const mapped = data.map(
               (
                 item: SupplierOption & {
-                  po_template_products?: any;
+                  po_template_products?: PoTemplateProduct[] | null;
                   last_master_unit_quantity?: number | string | null;
                 }
               ) => ({
