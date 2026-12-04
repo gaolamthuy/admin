@@ -16,7 +16,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -34,7 +34,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
         VITE_APP_TITLE: z.string().optional(),
@@ -46,7 +46,7 @@ describe('Environment Validation', () => {
 
     it('should work with all NODE_ENV values', () => {
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -73,7 +73,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -89,7 +89,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -105,7 +105,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -121,7 +121,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -138,7 +138,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url('Invalid Supabase URL format'),
+        VITE_SUPABASE_URL: z.url('Invalid Supabase URL format'),
         VITE_SUPABASE_ANON_KEY: z.string().min(1, 'Key is required'),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -147,8 +147,8 @@ describe('Environment Validation', () => {
         envSchema.parse(invalidEnv);
       } catch (error) {
         if (error instanceof z.ZodError) {
-          expect(error.errors.length).toBeGreaterThan(0);
-          expect(error.errors[0].message).toBeDefined();
+          expect(error.issues.length).toBeGreaterThan(0);
+          expect(error.issues[0].message).toBeDefined();
         }
       }
     });
@@ -161,7 +161,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -179,7 +179,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -198,7 +198,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -215,7 +215,7 @@ describe('Environment Validation', () => {
       };
 
       const envSchema = z.object({
-        VITE_SUPABASE_URL: z.string().url(),
+        VITE_SUPABASE_URL: z.url(),
         VITE_SUPABASE_ANON_KEY: z.string().min(1),
         NODE_ENV: z.enum(['development', 'production', 'test']),
       });
@@ -227,7 +227,7 @@ describe('Environment Validation', () => {
   describe('Type Inference', () => {
     it('should infer correct types from schema', () => {
       // const envSchema = z.object({
-      //   VITE_SUPABASE_URL: z.string().url(),
+      //   VITE_SUPABASE_URL: z.url(),
       //   VITE_SUPABASE_ANON_KEY: z.string().min(1),
       //   NODE_ENV: z.enum(['development', 'production', 'test']),
       //   VITE_APP_TITLE: z.string().optional(),

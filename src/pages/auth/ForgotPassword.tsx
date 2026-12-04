@@ -32,7 +32,7 @@ import { Loader2 } from 'lucide-react';
 import { AuthLayout } from './components/AuthLayout';
 
 const forgotPasswordSchema = z.object({
-  email: z.string().email('Email không hợp lệ'),
+  email: z.email('Email không hợp lệ'),
 });
 
 type ForgotPasswordForm = z.infer<typeof forgotPasswordSchema>;

@@ -12,7 +12,6 @@ import { z } from 'zod';
 const envSchema = z.object({
   // Supabase configuration
   VITE_SUPABASE_URL: z
-    .string()
     .url('Invalid Supabase URL format')
     .describe('Supabase project URL'),
   VITE_SUPABASE_ANON_KEY: z
@@ -22,7 +21,6 @@ const envSchema = z.object({
 
   // Backend API (Windmill)
   VITE_BACKEND_URL: z
-    .string()
     .url('Invalid backend URL format')
     .optional()
     .describe(
@@ -93,7 +91,7 @@ try {
   if (error instanceof z.ZodError) {
     console.error('❌ Environment validation failed:');
     console.error('\n📋 Validation errors:');
-    error.errors.forEach(err => {
+    error.issues.forEach(err => {
       const path = err.path.join('.');
       console.error(`  • ${path}: ${err.message}`);
     });
