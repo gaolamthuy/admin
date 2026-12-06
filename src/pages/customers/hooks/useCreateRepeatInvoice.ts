@@ -26,6 +26,7 @@ export interface CreateRepeatInvoicePayload {
   customer_kiotviet_id: number;
   items: CreateInvoiceItemInput[];
   branch_id?: number;
+  sold_by_id?: number;
   is_test?: boolean;
 }
 

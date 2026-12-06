@@ -147,6 +147,9 @@ export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
         ...(lastInvoice.branch_id != null
           ? { branch_id: lastInvoice.branch_id }
           : {}),
+        ...(lastInvoice.sold_by_id != null
+          ? { sold_by_id: lastInvoice.sold_by_id }
+          : {}),
       };
       const r = await createRepeatInvoice(payload);
       setResult(r);

@@ -26,6 +26,7 @@ export interface LastInvoice {
   code: string | null;
   purchase_date: string | null;
   branch_id: number | null;
+  sold_by_id: number | null;
   total: number | null;
   items: LastInvoiceItem[];
 }
@@ -42,7 +43,9 @@ export const useLastInvoice = (customerKiotvietId: number | null) => {
 
       const { data: invoice, error: invoiceError } = await supabase
         .from('kv_invoices')
-        .select('id, kiotviet_id, code, purchase_date, branch_id, total')
+        .select(
+          'id, kiotviet_id, code, purchase_date, branch_id, sold_by_id, total'
+        )
         .eq('kiotviet_customer_id', customerKiotvietId!)
         .ilike('status_value', 'hoàn thành')
         .order('purchase_date', { ascending: false })
