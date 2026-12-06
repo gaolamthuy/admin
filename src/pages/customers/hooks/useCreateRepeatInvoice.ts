@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 import { env } from '@/lib/env';
 import { getWindmillApiUrl } from '@/lib/windmill';
 
-const SCRIPT_PATH = 'jobs/run_wait_result/f/f/frontend_admin/create_invoice';
+const SCRIPT_PATH = 'jobs/run_wait_result/p/f/frontend_admin/create_invoice';
 
 const DEFAULT_ERROR_MESSAGE = 'Không thể tạo hóa đơn. Vui lòng thử lại.';
 
