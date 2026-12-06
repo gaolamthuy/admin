@@ -6,9 +6,13 @@
  * @module pages/customers/CustomerShow
  */
 
+import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useCustomer } from '@/hooks/useCustomers';
 import { CustomerPrintActions } from './components/CustomerPrintActions';
+import { RepeatOrderDialog } from './components/RepeatOrderDialog';
+import { useLastInvoice } from './hooks/useLastInvoice';
+import { Repeat } from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -34,9 +38,15 @@ import { formatDateTime, formatTimeAgo } from '@/utils/date';
 export const CustomerShow = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
+  const [isRepeatDialogOpen, setIsRepeatDialogOpen] = useState(false);
 
   // Query customer data (bao gồm recently_purchased_products)
   const { data: customer, isLoading, error } = useCustomer(id || '');
+
+  // Hóa đơn hoàn thành gần nhất — dùng cho "tạo đơn như lần trước"
+  const { data: lastInvoice, isLoading: lastInvoiceLoading } = useLastInvoice(
+    customer?.kiotviet_id ?? null
+  );
 
   // Loading state
   if (isLoading) {
@@ -125,9 +135,26 @@ export const CustomerShow = () => {
                 variant="default"
               />
             )}
+            <Button
+              variant="secondary"
+              onClick={() => setIsRepeatDialogOpen(true)}
+              title="Tạo hóa đơn lặp lại đơn lần trước"
+            >
+              <Repeat className="h-4 w-4 mr-1.5" />
+              Tạo đơn như lần trước
+            </Button>
           </div>
         </CardHeader>
       </Card>
+
+      <RepeatOrderDialog
+        isOpen={isRepeatDialogOpen}
+        onClose={() => setIsRepeatDialogOpen(false)}
+        customerKiotvietId={customer.kiotviet_id}
+        customerName={customer.name}
+        lastInvoice={lastInvoice ?? null}
+        lastInvoiceLoading={lastInvoiceLoading}
+      />
 
       {/* Thông tin khách hàng - Read-only */}
       <Card>
