@@ -18,9 +18,10 @@ const DEFAULT_ERROR_MESSAGE = 'Không gửi được Zalo. Vui lòng thử lại
 
 export interface ShareInvoiceZaloResult {
   status: string;
+  channel: 'discord' | 'zalo';
   invoice_code: string;
   total: number | null;
-  group_id: string;
+  group_id?: string;
   receipt_url: string;
   qr_url: string;
 }
@@ -65,9 +66,16 @@ export const useShareInvoiceZalo = () => {
 
         const result = (await response.json()) as ShareInvoiceZaloResult;
 
-        toast.success('Đã gửi phiếu + QR vào nhóm Zalo', {
-          description: `HĐ ${result.invoice_code} — nhóm ${result.group_id}`,
-        });
+        // KH test → Discord dev, khách thật → nhóm Zalo staff
+        if (result.channel === 'discord') {
+          toast.success('Đã gửi Discord (đơn test)', {
+            description: `HĐ ${result.invoice_code} — phiếu + QR vào channel dev`,
+          });
+        } else {
+          toast.success('Đã gửi phiếu + QR vào nhóm Zalo', {
+            description: `HĐ ${result.invoice_code} — nhóm ${result.group_id ?? ''}`,
+          });
+        }
 
         return result;
       } catch (error) {
