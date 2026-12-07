@@ -1,11 +1,12 @@
 /**
- * RepeatOrderDialog — tạo hóa đơn y như đơn lần trước của khách.
- * List items của HĐ hoàn thành gần nhất, mặc định số lượng nguyên bản,
- * admin chỉnh số lượng / bỏ món từng dòng rồi tạo HĐ hoàn tất trên KV
- * (trừ tồn kho + vào công nợ ngay). Giá giữ nguyên giá đơn cũ.
+ * RepeatOrderDialog — đặt lại đơn nhanh cho KH quen.
+ * Base = template đặt hàng của KH (nếu có), ngược lại items của HĐ hoàn
+ * thành gần nhất. Admin chỉnh số lượng / bỏ món, lưu làm template, rồi
+ * tạo HĐ hoàn tất trên KV (trừ tồn kho + vào công nợ ngay) qua Windmill
+ * f/frontend_admin/create_invoice. Giá giữ nguyên giá base.
  *
- * Flow: input → confirm (tổng tiền + cảnh báo) → tạo qua Windmill
- * (f/frontend_admin/create_invoice) → success (mã HĐ + in).
+ * Flow: input (chỉnh + lưu template) → confirm (tổng tiền + cảnh báo) →
+ * success (mã HĐ + in).
  *
  * @module pages/customers/components/RepeatOrderDialog
  */
@@ -28,23 +29,41 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { AlertTriangle, CheckCircle2, Loader2, Printer, X } from 'lucide-react';
-import { formatDateTime } from '@/utils/date';
+import {
+  AlertTriangle,
+  BookmarkPlus,
+  CheckCircle2,
+  Loader2,
+  Printer,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { formatDateTime, formatTimeAgo } from '@/utils/date';
 import { useCreateRepeatInvoice } from '../hooks/useCreateRepeatInvoice';
 import type {
   CreateRepeatInvoiceResult,
   CreateRepeatInvoicePayload,
 } from '../hooks/useCreateRepeatInvoice';
+import { useShareInvoiceZalo } from '../hooks/useShareInvoiceZalo';
+import { useLastInvoice } from '../hooks/useLastInvoice';
+import {
+  useCustomerOrderTemplate,
+  useSaveCustomerOrderTemplate,
+  useDeleteCustomerOrderTemplate,
+} from '../hooks/useCustomerOrderTemplate';
 import { usePrintInvoice } from '@/pages/invoices/hooks/usePrintInvoice';
-import type { LastInvoice } from '../hooks/useLastInvoice';
+
+export interface RepeatOrderCustomer {
+  kiotviet_id: number;
+  code?: string | null;
+  name?: string | null;
+}
 
 interface RepeatOrderDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  customerKiotvietId: number;
-  customerName?: string | null;
-  lastInvoice: LastInvoice | null;
-  lastInvoiceLoading?: boolean;
+  customer: RepeatOrderCustomer | null;
 }
 
 interface EditableRow {
@@ -68,11 +87,10 @@ const formatError = (e: unknown): string => {
 export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
   isOpen,
   onClose,
-  customerKiotvietId,
-  customerName,
-  lastInvoice,
-  lastInvoiceLoading,
+  customer,
 }) => {
+  const customerKvId = isOpen ? (customer?.kiotviet_id ?? null) : null;
+
   const [rows, setRows] = React.useState<EditableRow[]>([]);
   const [phase, setPhase] = React.useState<'input' | 'confirm' | 'success'>(
     'input'
@@ -84,26 +102,47 @@ export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
 
   const { createRepeatInvoice, isSubmitting } = useCreateRepeatInvoice();
   const { printInvoice } = usePrintInvoice();
+  const { shareInvoiceZalo, isSharing } = useShareInvoiceZalo();
+  const [shared, setShared] = React.useState(false);
+  const { data: lastInvoice, isLoading: lastInvoiceLoading } =
+    useLastInvoice(customerKvId);
+  const { data: template, isLoading: templateLoading } =
+    useCustomerOrderTemplate(customerKvId);
+  const saveTemplate = useSaveCustomerOrderTemplate();
+  const deleteTemplate = useDeleteCustomerOrderTemplate();
 
-  // Prefill khi mở dialog
+  const sourcesLoading = lastInvoiceLoading || templateLoading;
+
+  // Base: template ưu tiên, fallback HĐ gần nhất
+  const baseItems = React.useMemo(() => {
+    if (template) return template.items;
+    if (lastInvoice) return lastInvoice.items;
+    return null;
+  }, [template, lastInvoice]);
+
+  // Key ổn định theo nội dung — query refetch cùng data không reset rows
+  const baseKey = `${template?.updated_at ?? ''}|${lastInvoice?.id ?? 'none'}`;
+
+  // Prefill khi mở dialog hoặc base thay đổi (template lưu xong refetch)
   React.useEffect(() => {
+    setRows(
+      (baseItems ?? []).map(it => ({
+        product_code: it.product_code,
+        product_name: it.product_name,
+        quantityStr: String(it.quantity),
+        price: Number(it.price),
+        discount: Number(it.discount ?? 0),
+        originalQuantity: Number(it.quantity),
+      }))
+    );
     if (isOpen) {
-      setRows(
-        (lastInvoice?.items ?? []).map(it => ({
-          product_code: it.product_code,
-          product_name: it.product_name,
-          quantityStr: String(it.quantity),
-          price: it.price,
-          discount: it.discount ?? 0,
-          originalQuantity: it.quantity,
-        }))
-      );
       setPhase('input');
       setResult(null);
       setErrorMsg('');
+      setShared(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, customerKvId, baseKey]);
 
   const parsedRows = rows
     .map(r => ({ ...r, quantity: Number(r.quantityStr) }))
@@ -127,27 +166,27 @@ export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
   };
 
   const handleContinue = () => {
-    if (!lastInvoice || parsedRows.length === 0) return;
+    if (parsedRows.length === 0) return;
     setPhase('confirm');
     setErrorMsg('');
   };
 
   const handleCreate = async () => {
-    if (!lastInvoice || parsedRows.length === 0) return;
+    if (parsedRows.length === 0) return;
     setErrorMsg('');
     try {
       const payload: CreateRepeatInvoicePayload = {
-        customer_kiotviet_id: customerKiotvietId,
+        customer_kiotviet_id: customer!.kiotviet_id,
         items: parsedRows.map(r => ({
           product_code: r.product_code,
           quantity: r.quantity,
           price: r.price,
           ...(r.discount > 0 ? { discount: r.discount } : {}),
         })),
-        ...(lastInvoice.branch_id != null
+        ...(lastInvoice?.branch_id != null
           ? { branch_id: lastInvoice.branch_id }
           : {}),
-        ...(lastInvoice.sold_by_id != null
+        ...(lastInvoice?.sold_by_id != null
           ? { sold_by_id: lastInvoice.sold_by_id }
           : {}),
       };
@@ -160,9 +199,39 @@ export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
     }
   };
 
+  const handleSaveTemplate = () => {
+    if (!customer || parsedRows.length === 0) return;
+    void saveTemplate.mutateAsync({
+      kiotvietCustomerId: customer.kiotviet_id,
+      customerCode: customer.code,
+      items: parsedRows.map(r => ({
+        product_code: r.product_code,
+        product_name: r.product_name,
+        quantity: r.quantity,
+        price: r.price,
+        ...(r.discount > 0 ? { discount: r.discount } : {}),
+      })),
+    });
+  };
+
+  const handleDeleteTemplate = () => {
+    if (!customer || !template) return;
+    void deleteTemplate.mutateAsync(customer.kiotviet_id);
+  };
+
   const handlePrint = () => {
     if (!result) return;
     void printInvoice(result.invoice_id);
+  };
+
+  const handleShareZalo = async () => {
+    if (!result || shared) return;
+    try {
+      await shareInvoiceZalo(result.invoice_id);
+      setShared(true);
+    } catch {
+      // toast đã hiện trong hook
+    }
   };
 
   const noValidRows = parsedRows.length === 0;
@@ -172,27 +241,36 @@ export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
     <Dialog open={isOpen} onOpenChange={open => !open && onClose()}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader className="min-w-0">
-          <DialogTitle>Tạo đơn như lần trước</DialogTitle>
+          <DialogTitle>Đặt lại đơn</DialogTitle>
           <DialogDescription className="break-words">
-            <span className="font-semibold">{customerName}</span>
-            {lastInvoice && (
-              <span className="text-xs text-muted-foreground ml-2">
-                Đơn gốc {lastInvoice.code || `#${lastInvoice.id}`} ·{' '}
-                {formatDateTime(lastInvoice.purchase_date)}
+            <span className="font-semibold">{customer?.name}</span>
+            {customer?.code && (
+              <span className="text-xs text-muted-foreground ml-2 font-mono">
+                {customer.code}
               </span>
             )}
+            {template ? (
+              <span className="text-xs text-muted-foreground ml-2">
+                Template · {template.items.length} món · cập nhật{' '}
+                {formatTimeAgo(template.updated_at)}
+              </span>
+            ) : lastInvoice ? (
+              <span className="text-xs text-muted-foreground ml-2">
+                Đơn lần trước {lastInvoice.code || `#${lastInvoice.id}`} ·{' '}
+                {formatDateTime(lastInvoice.purchase_date)}
+              </span>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
 
-        {lastInvoiceLoading ? (
+        {!customer ? null : sourcesLoading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Đang tải đơn lần trước...
+            Đang tải đơn của khách...
           </div>
-        ) : !lastInvoice ? (
+        ) : !baseItems || baseItems.length === 0 ? (
           <div className="py-8 text-center text-sm text-muted-foreground">
-            Khách chưa có hóa đơn hoàn thành nào — không có đơn lần trước để lặp
-            lại.
+            Khách chưa có hóa đơn hoàn thành nào — không có đơn để lặp lại.
           </div>
         ) : phase === 'success' && result ? (
           /* ── Màn hình thành công ── */
@@ -235,6 +313,19 @@ export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
               nếu cần chỉnh.
             </div>
             <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => void handleShareZalo()}
+                disabled={isSharing || shared}
+                title="Gửi ảnh phiếu + QR thanh toán vào nhóm Zalo staff"
+              >
+                {isSharing ? (
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                ) : (
+                  <Send className="h-4 w-4 mr-1.5" />
+                )}
+                {shared ? 'Đã gửi Zalo' : 'Gửi nhóm Zalo'}
+              </Button>
               <Button variant="outline" onClick={handlePrint}>
                 <Printer className="h-4 w-4 mr-1.5" />
                 In hóa đơn
@@ -250,7 +341,7 @@ export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
                 <TableHeader>
                   <TableRow>
                     <TableHead>Sản phẩm</TableHead>
-                    <TableHead className="text-right">SL cũ</TableHead>
+                    <TableHead className="text-right">SL gốc</TableHead>
                     <TableHead className="text-right w-28">SL mới</TableHead>
                     <TableHead className="text-right">Đơn giá</TableHead>
                     <TableHead className="text-right">Thành tiền</TableHead>
@@ -339,36 +430,77 @@ export const RepeatOrderDialog: React.FC<RepeatOrderDialogProps> = ({
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
-              {phase === 'confirm' && (
-                <Button
-                  variant="outline"
-                  onClick={() => setPhase('input')}
-                  disabled={isSubmitting}
-                >
-                  Quay lại
-                </Button>
-              )}
-              <Button
-                onClick={() =>
-                  phase === 'confirm' ? void handleCreate() : handleContinue()
-                }
-                disabled={noValidRows || isSubmitting}
-                title={
-                  noValidRows ? 'Cần ít nhất 1 món với số lượng > 0' : undefined
-                }
-              >
-                {isSubmitting ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {phase === 'input' && (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin mr-1" />
-                    Đang tạo hóa đơn...
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 text-xs text-muted-foreground"
+                      onClick={handleSaveTemplate}
+                      disabled={noValidRows || saveTemplate.isPending}
+                      title="Lưu giỏ hiện tại làm template cho khách"
+                    >
+                      {saveTemplate.isPending ? (
+                        <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                      ) : (
+                        <BookmarkPlus className="h-3.5 w-3.5 mr-1" />
+                      )}
+                      {template ? 'Cập nhật template' : 'Lưu làm template'}
+                    </Button>
+                    {template && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground"
+                        onClick={handleDeleteTemplate}
+                        disabled={deleteTemplate.isPending}
+                        title="Xóa template của khách"
+                      >
+                        {deleteTemplate.isPending ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                      </Button>
+                    )}
                   </>
-                ) : phase === 'confirm' ? (
-                  'Tạo hóa đơn'
-                ) : (
-                  'Tiếp tục'
                 )}
-              </Button>
+              </div>
+              <div className="flex items-center gap-2">
+                {phase === 'confirm' && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setPhase('input')}
+                    disabled={isSubmitting}
+                  >
+                    Quay lại
+                  </Button>
+                )}
+                <Button
+                  onClick={() =>
+                    phase === 'confirm' ? void handleCreate() : handleContinue()
+                  }
+                  disabled={noValidRows || isSubmitting}
+                  title={
+                    noValidRows
+                      ? 'Cần ít nhất 1 món với số lượng > 0'
+                      : undefined
+                  }
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                      Đang tạo hóa đơn...
+                    </>
+                  ) : phase === 'confirm' ? (
+                    'Tạo hóa đơn'
+                  ) : (
+                    'Tiếp tục'
+                  )}
+                </Button>
+              </div>
             </div>
           </div>
         )}

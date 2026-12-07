@@ -1,6 +1,6 @@
 /**
  * RepeatOrderDialog Tests
- * Unit tests cho dialog tạo đơn lặp lại đơn lần trước
+ * Unit tests cho dialog đặt lại đơn (template + fallback HĐ gần nhất)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -8,10 +8,20 @@ import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { RepeatOrderDialog } from '../components/RepeatOrderDialog';
 import { renderWithProviders } from '@/test/utils';
 import type { LastInvoice } from '../hooks/useLastInvoice';
+import type { CustomerOrderTemplate } from '../hooks/useCustomerOrderTemplate';
 import type { CreateRepeatInvoiceResult } from '../hooks/useCreateRepeatInvoice';
 
 const mockCreateRepeatInvoice = vi.fn();
 const mockPrintInvoice = vi.fn();
+const mockShareInvoiceZalo = vi.fn();
+
+vi.mock('../hooks/useShareInvoiceZalo', () => ({
+  useShareInvoiceZalo: () => ({
+    shareInvoiceZalo: mockShareInvoiceZalo,
+    isSharing: false,
+    errorMessage: null,
+  }),
+}));
 
 vi.mock('../hooks/useCreateRepeatInvoice', () => ({
   useCreateRepeatInvoice: () => ({
@@ -30,6 +40,34 @@ vi.mock('@/pages/invoices/hooks/usePrintInvoice', () => ({
   }),
 }));
 
+let mockLastInvoice: LastInvoice | null = null;
+let mockTemplate: CustomerOrderTemplate | null = null;
+
+vi.mock('../hooks/useLastInvoice', () => ({
+  useLastInvoice: () => ({
+    data: mockLastInvoice,
+    isLoading: false,
+  }),
+}));
+
+vi.mock('../hooks/useCustomerOrderTemplate', () => ({
+  useCustomerOrderTemplate: () => ({
+    data: mockTemplate,
+    isLoading: false,
+  }),
+  useSaveCustomerOrderTemplate: () => ({
+    mutateAsync: mockSaveTemplate,
+    isPending: false,
+  }),
+  useDeleteCustomerOrderTemplate: () => ({
+    mutateAsync: mockDeleteTemplate,
+    isPending: false,
+  }),
+}));
+
+const mockSaveTemplate = vi.fn();
+const mockDeleteTemplate = vi.fn();
+
 const createMockLastInvoice = (
   overrides?: Partial<LastInvoice>
 ): LastInvoice => ({
@@ -38,6 +76,7 @@ const createMockLastInvoice = (
   code: 'HD001',
   purchase_date: '2026-12-01T02:00:00Z',
   branch_id: 15132,
+  sold_by_id: 59020,
   total: 350000,
   items: [
     {
@@ -61,6 +100,27 @@ const createMockLastInvoice = (
       note: null,
     },
   ],
+  ...overrides,
+});
+
+const createMockTemplate = (
+  overrides?: Partial<CustomerOrderTemplate>
+): CustomerOrderTemplate => ({
+  id: 1,
+  kiotviet_customer_id: 123,
+  customer_code: 'KH000001',
+  items: [
+    {
+      product_code: 'T1',
+      product_name: 'Gạo template A',
+      quantity: 3,
+      price: 50000,
+    },
+  ],
+  note: null,
+  created_by: null,
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
   ...overrides,
 });
 
@@ -88,24 +148,21 @@ const createMockResult = (
   ...overrides,
 });
 
-const renderDialog = (props: Record<string, unknown> = {}) =>
+const CUSTOMER = { kiotviet_id: 123, code: 'KH000001', name: 'Khách test' };
+
+const renderDialog = () =>
   renderWithProviders(
-    <RepeatOrderDialog
-      isOpen
-      onClose={vi.fn()}
-      customerKiotvietId={123}
-      customerName="Khách test"
-      lastInvoice={createMockLastInvoice()}
-      {...props}
-    />
+    <RepeatOrderDialog isOpen onClose={vi.fn()} customer={CUSTOMER} />
   );
 
 describe('RepeatOrderDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockLastInvoice = createMockLastInvoice();
+    mockTemplate = null;
   });
 
-  describe('Input phase', () => {
+  describe('Input phase — fallback đơn lần trước', () => {
     it('hiển thị items của đơn cũ với số lượng mặc định nguyên bản', () => {
       renderDialog();
 
@@ -114,6 +171,7 @@ describe('RepeatOrderDialog', () => {
       const inputs = screen.getAllByRole('textbox');
       expect(inputs[0]).toHaveValue('2');
       expect(inputs[1]).toHaveValue('1');
+      expect(screen.getByText(/Đơn lần trước HD001/)).toBeInTheDocument();
     });
 
     it('tổng = sum(qty × price − discount) của đơn cũ', () => {
@@ -140,11 +198,62 @@ describe('RepeatOrderDialog', () => {
       expect(screen.getByText('Tổng: 200.000 đ')).toBeInTheDocument();
     });
 
-    it('không có đơn cũ → hiện thông báo chưa có hóa đơn', () => {
-      renderDialog({ lastInvoice: null });
-      expect(
-        screen.getByText(/không có đơn lần trước để lặp lại/i)
-      ).toBeInTheDocument();
+    it('không có đơn cũ lẫn template → thông báo không có đơn', () => {
+      mockLastInvoice = null;
+      renderDialog();
+      expect(screen.getByText(/không có đơn để lặp lại/i)).toBeInTheDocument();
+    });
+  });
+
+  describe('Input phase — template ưu tiên', () => {
+    it('có template → dùng items template thay vì đơn lần trước', () => {
+      mockTemplate = createMockTemplate();
+      renderDialog();
+
+      expect(screen.getByText('Gạo template A')).toBeInTheDocument();
+      expect(screen.queryByText('Gạo ST25 túi 5kg')).not.toBeInTheDocument();
+      expect(screen.getByText(/Template · 1 món/)).toBeInTheDocument();
+      const input = screen.getAllByRole('textbox')[0];
+      expect(input).toHaveValue('3');
+      // 3×50000 = 150000
+      expect(screen.getByText('Tổng: 150.000 đ')).toBeInTheDocument();
+    });
+
+    it('Lưu làm template gọi save với items hiện tại', () => {
+      renderDialog();
+      fireEvent.change(screen.getAllByRole('textbox')[0], {
+        target: { value: '4' },
+      });
+      fireEvent.click(screen.getByText('Lưu làm template'));
+
+      expect(mockSaveTemplate).toHaveBeenCalledWith({
+        kiotvietCustomerId: 123,
+        customerCode: 'KH000001',
+        items: [
+          {
+            product_code: 'P1',
+            product_name: 'Gạo ST25 túi 5kg',
+            quantity: 4,
+            price: 100000,
+          },
+          {
+            product_code: 'P2',
+            product_name: 'Gạo Đài Loan túi 10kg',
+            quantity: 1,
+            price: 150000,
+            discount: 5000,
+          },
+        ],
+      });
+    });
+
+    it('có template → nút Cập nhật template + xóa template gọi delete', () => {
+      mockTemplate = createMockTemplate();
+      renderDialog();
+
+      expect(screen.getByText('Cập nhật template')).toBeInTheDocument();
+      fireEvent.click(screen.getByTitle('Xóa template của khách'));
+      expect(mockDeleteTemplate).toHaveBeenCalledWith(123);
     });
   });
 
@@ -185,6 +294,7 @@ describe('RepeatOrderDialog', () => {
           { product_code: 'P2', quantity: 1, price: 150000, discount: 5000 },
         ],
         branch_id: 15132,
+        sold_by_id: 59020,
       });
     });
 
@@ -215,6 +325,27 @@ describe('RepeatOrderDialog', () => {
 
       fireEvent.click(screen.getByText('In hóa đơn'));
       expect(mockPrintInvoice).toHaveBeenCalledWith(90002);
+    });
+
+    it('bấm Gửi nhóm Zalo → gọi share 1 lần, nút chuyển Đã gửi', async () => {
+      mockShareInvoiceZalo.mockResolvedValueOnce({
+        status: 'ok',
+        invoice_code: 'HD002',
+      });
+      mockCreateRepeatInvoice.mockResolvedValueOnce(createMockResult());
+      renderDialog();
+      fireEvent.click(screen.getByText('Tiếp tục'));
+      fireEvent.click(screen.getByText('Tạo hóa đơn'));
+
+      await waitFor(() => {
+        expect(screen.getByText(/HD002/)).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByText('Gửi nhóm Zalo'));
+      await waitFor(() => {
+        expect(mockShareInvoiceZalo).toHaveBeenCalledWith(90002);
+      });
+      expect(screen.getByText('Đã gửi Zalo')).toBeInTheDocument();
     });
   });
 });

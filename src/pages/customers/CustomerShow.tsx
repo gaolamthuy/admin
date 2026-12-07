@@ -11,7 +11,6 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useCustomer } from '@/hooks/useCustomers';
 import { CustomerPrintActions } from './components/CustomerPrintActions';
 import { RepeatOrderDialog } from './components/RepeatOrderDialog';
-import { useLastInvoice } from './hooks/useLastInvoice';
 import { Repeat } from 'lucide-react';
 import {
   Card,
@@ -42,11 +41,6 @@ export const CustomerShow = () => {
 
   // Query customer data (bao gồm recently_purchased_products)
   const { data: customer, isLoading, error } = useCustomer(id || '');
-
-  // Hóa đơn hoàn thành gần nhất — dùng cho "tạo đơn như lần trước"
-  const { data: lastInvoice, isLoading: lastInvoiceLoading } = useLastInvoice(
-    customer?.kiotviet_id ?? null
-  );
 
   // Loading state
   if (isLoading) {
@@ -150,10 +144,15 @@ export const CustomerShow = () => {
       <RepeatOrderDialog
         isOpen={isRepeatDialogOpen}
         onClose={() => setIsRepeatDialogOpen(false)}
-        customerKiotvietId={customer.kiotviet_id}
-        customerName={customer.name}
-        lastInvoice={lastInvoice ?? null}
-        lastInvoiceLoading={lastInvoiceLoading}
+        customer={
+          customer
+            ? {
+                kiotviet_id: customer.kiotviet_id,
+                code: customer.code,
+                name: customer.name,
+              }
+            : null
+        }
       />
 
       {/* Thông tin khách hàng - Read-only */}

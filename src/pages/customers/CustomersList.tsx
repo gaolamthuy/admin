@@ -7,7 +7,9 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { useCustomers } from '@/hooks/useCustomers';
+import { useCustomers, useToggleCustomerFavorite } from '@/hooks/useCustomers';
+import { RepeatOrderDialog } from './components/RepeatOrderDialog';
+import type { RepeatOrderCustomer } from './components/RepeatOrderDialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Table,
@@ -26,7 +28,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination';
-import { ArrowDown, Loader2, Search, X } from 'lucide-react';
+import { ArrowDown, Loader2, Repeat, Search, Star, X } from 'lucide-react';
 import { formatTimeAgo } from '@/utils/date';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,21 +39,36 @@ import { Input } from '@/components/ui/input';
 export const CustomersList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const { data: customers = [], isLoading } = useCustomers(debouncedSearch);
+  const toggleFavorite = useToggleCustomerFavorite();
+
+  // Dialog đặt lại đơn — KH đang chọn
+  const [repeatCustomer, setRepeatCustomer] =
+    useState<RepeatOrderCustomer | null>(null);
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
+  // Lọc KH quen (sort favorites-first đã trong hook)
+  const filteredCustomers = useMemo(
+    () =>
+      favoritesOnly
+        ? customers.filter(c => c.glt_is_favorite === true)
+        : customers,
+    [customers, favoritesOnly]
+  );
+
   // Paginated customers
   const paginatedCustomers = useMemo(() => {
     const startIndex = (currentPage - 1) * itemsPerPage;
     const endIndex = startIndex + itemsPerPage;
-    return customers.slice(startIndex, endIndex);
-  }, [customers, currentPage]);
+    return filteredCustomers.slice(startIndex, endIndex);
+  }, [filteredCustomers, currentPage]);
 
   // Total pages
-  const totalPages = Math.ceil(customers.length / itemsPerPage);
+  const totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
 
   // Reset to page 1 when customers change
   useEffect(() => {
@@ -71,6 +88,16 @@ export const CustomersList = () => {
       window.clearTimeout(timer);
     };
   }, [searchTerm]);
+
+  const handleToggleFavorite = (customer: {
+    kiotviet_id: number;
+    glt_is_favorite: boolean | null;
+  }) => {
+    toggleFavorite.mutate({
+      kiotvietId: customer.kiotviet_id,
+      newValue: !(customer.glt_is_favorite === true),
+    });
+  };
 
   return (
     <div className="container mx-auto py-6 space-y-6">
@@ -107,6 +134,19 @@ export const CustomersList = () => {
               >
                 ut dao
               </Button>
+              <Button
+                variant={favoritesOnly ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setFavoritesOnly(prev => !prev)}
+                title="Chỉ hiện khách quen (⭐) — KH quen luôn đứng đầu danh sách"
+              >
+                <Star
+                  className={`h-3.5 w-3.5 mr-1 ${
+                    favoritesOnly ? 'fill-current' : ''
+                  }`}
+                />
+                KH quen
+              </Button>
             </div>
           </div>
         </CardHeader>
@@ -115,15 +155,20 @@ export const CustomersList = () => {
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin" />
             </div>
-          ) : customers.length === 0 ? (
+          ) : filteredCustomers.length === 0 ? (
             <div className="text-center py-12">
-              <p className="text-muted-foreground">Chưa có khách hàng nào</p>
+              <p className="text-muted-foreground">
+                {favoritesOnly
+                  ? 'Chưa có khách quen nào — bấm ⭐ trên từng dòng để đánh dấu'
+                  : 'Chưa có khách hàng nào'}
+              </p>
             </div>
           ) : (
             <>
               <Table>
                 <TableHeader>
                   <TableRow>
+                    <TableHead className="w-12" />
                     <TableHead>Mã KH</TableHead>
                     <TableHead>Tên khách hàng</TableHead>
                     <TableHead>Số điện thoại</TableHead>
@@ -134,21 +179,46 @@ export const CustomersList = () => {
                         <ArrowDown className="h-3 w-3 text-muted-foreground" />
                       </div>
                     </TableHead>
+                    <TableHead className="w-20" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paginatedCustomers.map(customer => (
                     <TableRow key={customer.id}>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          onClick={() => handleToggleFavorite(customer)}
+                          disabled={toggleFavorite.isPending}
+                          title={
+                            customer.glt_is_favorite === true
+                              ? 'Bỏ đánh dấu KH quen'
+                              : 'Đánh dấu KH quen (ghim đầu danh sách)'
+                          }
+                        >
+                          <Star
+                            className={`h-4 w-4 ${
+                              customer.glt_is_favorite === true
+                                ? 'fill-yellow-400 text-yellow-400'
+                                : 'text-muted-foreground/40'
+                            }`}
+                          />
+                        </Button>
+                      </TableCell>
                       <TableCell className="font-medium">
                         {customer.code || `#${customer.id}`}
                       </TableCell>
                       <TableCell>
-                        <Link
-                          to={`/customers/show/${customer.id}`}
-                          className="font-medium hover:underline"
-                        >
-                          {customer.name || '-'}
-                        </Link>
+                        <div className="flex items-center gap-2">
+                          <Link
+                            to={`/customers/show/${customer.id}`}
+                            className="font-medium hover:underline"
+                          >
+                            {customer.name || '-'}
+                          </Link>
+                        </div>
                       </TableCell>
                       <TableCell>{customer.contact_number || '-'}</TableCell>
                       <TableCell>
@@ -165,6 +235,23 @@ export const CustomersList = () => {
                         {customer.latest_invoice_datetime
                           ? formatTimeAgo(customer.latest_invoice_datetime)
                           : '-'}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          onClick={() =>
+                            setRepeatCustomer({
+                              kiotviet_id: customer.kiotviet_id,
+                              code: customer.code,
+                              name: customer.name,
+                            })
+                          }
+                          title="Đặt lại đơn như template / đơn lần trước"
+                        >
+                          <Repeat className="h-4 w-4" />
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -317,6 +404,12 @@ export const CustomersList = () => {
           )}
         </CardContent>
       </Card>
+
+      <RepeatOrderDialog
+        isOpen={repeatCustomer != null}
+        onClose={() => setRepeatCustomer(null)}
+        customer={repeatCustomer}
+      />
     </div>
   );
 };

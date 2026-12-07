@@ -5,7 +5,8 @@
  * @module hooks/useCustomers
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useSession } from '@/hooks/useAuth';
 import { compareDates } from '@/utils/date';
@@ -43,6 +44,7 @@ export interface Customer {
   glt_is_active: boolean | null;
   glt_customer_group_name: string | null;
   glt_notes: string | null;
+  glt_is_favorite: boolean | null;
   search_priority: number;
   created_date: string | null;
   modified_date: string | null;
@@ -92,6 +94,7 @@ export const useCustomers = (searchTerm?: string) => {
           glt_is_active,
           glt_customer_group_name,
           glt_notes,
+          glt_is_favorite,
           search_priority,
           created_date,
           modified_date,
@@ -125,9 +128,12 @@ export const useCustomers = (searchTerm?: string) => {
       if (error) throw error;
 
       // ⭐ Sort ở frontend để đảm bảo luôn được áp dụng
-      // Sort theo latest_invoice_datetime DESC (mới nhất trước), nulls ở cuối
-      // Dùng compareDates để đảm bảo parse đúng timezone
+      // KH quen (glt_is_favorite) ghim đầu, sau đó latest_invoice_datetime DESC
+      // (mới nhất trước), nulls ở cuối — compareDates parse đúng timezone
       const sortedData = (data || []).sort((a, b) => {
+        const favA = a.glt_is_favorite === true;
+        const favB = b.glt_is_favorite === true;
+        if (favA !== favB) return favA ? -1 : 1;
         // Nếu cả hai đều null, giữ nguyên thứ tự
         if (!a.latest_invoice_datetime && !b.latest_invoice_datetime) return 0;
         // Nếu a null, đưa về cuối
@@ -188,5 +194,68 @@ export const useCustomer = (id: string | number) => {
     enabled: !!session && !!id,
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: true,
+  });
+};
+
+/**
+ * Hook toggle ⭐ KH quen (kv_customers.glt_is_favorite)
+ * Admin + staff (policy write_customers) đều dùng được.
+ * Optimistic update cache list + detail, fail thì rollback.
+ */
+export const useToggleCustomerFavorite = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      kiotvietId,
+      newValue,
+    }: {
+      kiotvietId: number;
+      newValue: boolean;
+    }) => {
+      const { error } = await supabase
+        .from('kv_customers')
+        .update({ glt_is_favorite: newValue })
+        .eq('kiotviet_id', kiotvietId);
+
+      if (error) throw error;
+    },
+    onMutate: async ({ kiotvietId, newValue }) => {
+      // Optimistic flip trong mọi cache ['customers', ...]
+      const queries = queryClient.getQueriesData<{ data?: unknown }>({
+        queryKey: ['customers'],
+        exact: false,
+      });
+      const snapshots = queries.map(([key, data]) => ({
+        key,
+        data,
+      }));
+
+      for (const [key, data] of queries) {
+        if (!data) continue;
+        const apply = (entry: Record<string, unknown>) =>
+          entry.kiotviet_id === kiotvietId
+            ? { ...entry, glt_is_favorite: newValue }
+            : entry;
+        if (Array.isArray(data)) {
+          queryClient.setQueryData(key, data.map(apply));
+        } else if (data && typeof data === 'object') {
+          queryClient.setQueryData(key, apply(data as Record<string, unknown>));
+        }
+      }
+      return { snapshots };
+    },
+    onError: (error, _vars, context) => {
+      // Rollback
+      context?.snapshots.forEach(({ key, data }) =>
+        queryClient.setQueryData(key, data)
+      );
+      toast.error('Không cập nhật được KH quen', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['customers'] });
+    },
   });
 };
