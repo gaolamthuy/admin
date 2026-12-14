@@ -33,6 +33,12 @@ export interface AtySuggestion {
   diff: number;
   notes: string[];
   live: boolean;
+  /** Confident match (mã HĐĐT/HD) — có dòng pending chờ duyệt */
+  settlement_id: number | null;
+  settlement_status: string | null;
+  kv_payment_code: string | null;
+  is_test: boolean;
+  approve_url: string | null;
 }
 
 async function callWindmill(ref: string): Promise<AtySuggestion> {

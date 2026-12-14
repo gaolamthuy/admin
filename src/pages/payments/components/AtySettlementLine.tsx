@@ -1,11 +1,62 @@
 /**
  * AtySettlementLine — 1 dòng mở dialog gợi ý gạch nợ ATY, nhúng trong card
- * giao dịch aty (admin-only). Stateless: hiện cố định trên mọi card aty.
+ * giao dịch aty (admin-only). Hiện trạng thái từ glt_debt_settlements:
+ * - settled: đã lập phiếu thu trên KV (kèm mã TT…)
+ * - pending: khớp chắc chắn, chờ duyệt
+ * - none: chưa có ghi nhận — mở dialog để xem gợi ý / gạch tay
  */
 
-import { FileCheck2 } from 'lucide-react';
+import { CheckCircle2, FileCheck2, ShieldCheck } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { AtySettlementStatus } from '../hooks/useAtySettlementStatus';
 
-export function AtySettlementLine({ onOpen }: { onOpen: () => void }) {
+const STYLES = {
+  settled: {
+    box: 'border-emerald-500 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400',
+    arrow: 'text-emerald-400',
+    Icon: CheckCircle2,
+  },
+  pending: {
+    box: 'border-amber-500 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:text-amber-400',
+    arrow: 'text-amber-400',
+    Icon: ShieldCheck,
+  },
+  none: {
+    box: 'border-sky-500 bg-sky-500/5 text-sky-700 hover:bg-sky-500/10',
+    arrow: 'text-sky-400',
+    Icon: FileCheck2,
+  },
+} as const;
+
+export function AtySettlementLine({
+  onOpen,
+  status,
+  loading = false,
+}: {
+  onOpen: () => void;
+  status?: AtySettlementStatus;
+  loading?: boolean;
+}) {
+  const state = status?.state ?? 'none';
+  const { box, arrow, Icon } = STYLES[state];
+  const invoices = status?.invoiceCodes.join(', ') ?? '';
+
+  const label =
+    state === 'settled'
+      ? `Đã gạch nợ${status?.kvPaymentCodes.length ? ` · ${status.kvPaymentCodes.join(', ')}` : ''}`
+      : state === 'pending'
+        ? `Chờ duyệt gạch nợ · ${invoices}`
+        : loading
+          ? 'Gạch nợ ATY…'
+          : 'Gạch nợ ATY · chưa xử lý';
+
+  const title =
+    state === 'settled'
+      ? `Đã lập phiếu thu trên KiotViet cho ${invoices}`
+      : state === 'pending'
+        ? `Khớp chắc chắn ${invoices} — mở để duyệt & gạch nợ`
+        : 'Chưa có ghi nhận gạch nợ — mở để xem gợi ý (có thể đã gạch tay trên KiotViet)';
+
   return (
     <button
       type="button"
@@ -13,12 +64,15 @@ export function AtySettlementLine({ onOpen }: { onOpen: () => void }) {
         e.stopPropagation();
         onOpen();
       }}
-      className="mt-1 flex w-full items-center gap-1.5 rounded-md border-l-2 border-sky-500 bg-sky-500/5 px-2 py-1.5 text-left text-[11px] font-medium text-sky-700 transition-colors hover:bg-sky-500/10"
-      title="Xem gợi ý gạch nợ (copy thông tin tạo phiếu thu trên KiotViet)"
+      className={cn(
+        'mt-1 flex w-full items-center gap-1.5 rounded-md border-l-2 px-2 py-1.5 text-left text-[11px] font-medium transition-colors',
+        box
+      )}
+      title={title}
     >
-      <FileCheck2 className="size-3.5 shrink-0" />
-      <span className="truncate">Gạch nợ ATY</span>
-      <span className="ml-auto shrink-0 text-sky-400">→</span>
+      <Icon className="size-3.5 shrink-0" />
+      <span className="truncate">{label}</span>
+      <span className={cn('ml-auto shrink-0', arrow)}>→</span>
     </button>
   );
 }

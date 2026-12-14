@@ -7,6 +7,13 @@
  */
 
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ATY_SETTLEMENTS_KEY,
+  useAtySettlementStatus,
+} from './hooks/useAtySettlementStatus';
+import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -94,6 +101,38 @@ export const PaymentsList = () => {
   const [showTest, setShowTest] = useState(false);
   const [atyOnly, setAtyOnly] = useState(false);
   const [atyDialogRef, setAtyDialogRef] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  // Deep-link từ Discord: /payments?payment_id=<uuid> → mở dialog gạch nợ
+  const [searchParams] = useSearchParams();
+  const deepLinkPaymentId = searchParams.get('payment_id');
+  const { data: deepLinkPayment } = useQuery({
+    queryKey: ['payment-deep-link', deepLinkPaymentId],
+    queryFn: async (): Promise<{
+      id: string;
+      ref: string;
+      test_trans: boolean;
+    } | null> => {
+      const { data, error } = await supabase
+        .from('glt_payment')
+        .select('id, ref, test_trans')
+        .eq('id', deepLinkPaymentId!)
+        .maybeSingle();
+      if (error) throw error;
+      return data ?? null;
+    },
+    enabled: !!deepLinkPaymentId,
+    staleTime: Infinity,
+    retry: 1,
+  });
+  useEffect(() => {
+    if (deepLinkPayment?.ref && !atyDialogRef) {
+      setAtyDialogRef(deepLinkPayment.ref);
+      if (deepLinkPayment.test_trans) setShowTest(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkPayment]);
+
   const { data: payments = [], isLoading } = usePayments({
     isAdmin,
     dateRange,
@@ -236,6 +275,19 @@ export const PaymentsList = () => {
       );
     });
   }, [payments, searchTerm, atyOnly]);
+
+  // Trạng thái gạch nợ của các CK ATY đang hiển thị — 1 query Supabase
+  const atyPaymentIds = useMemo(
+    () =>
+      isAdmin
+        ? filteredPayments
+            .filter(payment => isAtyPayment(payment.ref))
+            .map(payment => payment.id)
+        : [],
+    [filteredPayments, isAdmin]
+  );
+  const { data: atyStatusMap, isLoading: atyStatusLoading } =
+    useAtySettlementStatus(atyPaymentIds);
 
   // So sánh theo ngày Việt Nam (GMT+7) để nhất quán với formatDate() ở allGroups
   const todayStr = formatDate(new Date(), 'YYYY-MM-DD');
@@ -722,6 +774,8 @@ export const PaymentsList = () => {
                               </div>
                               {isAdmin && atyRef && (
                                 <AtySettlementLine
+                                  status={atyStatusMap?.get(payment.id)}
+                                  loading={atyStatusLoading}
                                   onOpen={() => setAtyDialogRef(atyRef)}
                                 />
                               )}
@@ -851,7 +905,12 @@ export const PaymentsList = () => {
       <DebtSettlementDialog
         paymentRef={atyDialogRef}
         open={!!atyDialogRef}
-        onOpenChange={open => !open && setAtyDialogRef(null)}
+        onOpenChange={open => {
+          if (open) return;
+          setAtyDialogRef(null);
+          // Mở dialog có thể vừa tạo dòng pending / vừa gạch xong
+          queryClient.invalidateQueries({ queryKey: [ATY_SETTLEMENTS_KEY] });
+        }}
       />
     </div>
   );

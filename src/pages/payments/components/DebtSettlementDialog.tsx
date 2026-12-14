@@ -1,12 +1,13 @@
 /**
- * DebtSettlementDialog — copy station cho gạch nợ ATY (stateless).
- * Mở từ strip trên card giao dịch aty (admin-only). Hiển thị 3 hàng copy
- * (mô tả CK / số tiền / thời gian) để dán vào phiếu thu trên KiotViet portal,
- * kèm checklist hóa đơn chưa trả (live KV). Không có action — thu trực tiếp
- * trên KV UI.
+ * DebtSettlementDialog — gạch nợ ATY.
+ * 2 chế độ:
+ * - CONFIDENT (mã HĐĐT/HD khớp): hiện nút "Duyệt & gạch nợ" → Windmill
+ *   settle_aty_debt POST /payments lên KiotViet, tự lập phiếu thu.
+ * - SUGGESTION-ONLY (fallback): copy station như cũ — admin tạo phiếu thu tay
+ *   trên KiotViet portal.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,10 +19,37 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import { Check, Copy, Loader2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Loader2,
+  ShieldCheck,
+} from 'lucide-react';
 import { useAtySuggestion } from '../hooks/useAtySuggestion';
+import { useSettleDebt } from '../hooks/useSettleDebt';
 
 const fmtVnd = (n: number) => `${n.toLocaleString('vi-VN')}đ`;
+
+/** Link tới phiếu thu trên KiotViet portal, vd TT015997 */
+const kvCashFlowUrl = (code: string) =>
+  `https://gaolamthuy.kiotviet.vn/man/#/CashFlow?Code=${encodeURIComponent(code)}`;
+
+const MATCH_LABELS: Record<string, string> = {
+  einvoice: 'Mã HĐĐT',
+  'invoice-code': 'Mã hóa đơn',
+  'exact-amount': 'Đúng số tiền',
+  'aty-range': 'Khoảng ngày',
+  fifo: 'FIFO',
+};
+
+/** 'YYYY-MM-DD' → 'DD/MM/YYYY' (không qua Date để tránh lệch múi giờ) */
+const fmtYmd = (ymd: string) => {
+  const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : ymd;
+};
 
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString('vi-VN', {
@@ -93,14 +121,47 @@ export function DebtSettlementDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { data: sug, isLoading } = useAtySuggestion(open ? paymentRef : null);
+  const settleDebt = useSettleDebt();
+  const confident = !!sug?.matched && sug.settlement_id != null;
+  // Dialog luôn mounted — reset kết quả gạch nợ khi chuyển sang CK khác
+  const { reset: resetSettle } = settleDebt;
+  useEffect(() => {
+    resetSettle();
+  }, [paymentRef, resetSettle]);
+  const settled = sug?.settlement_status === 'settled' || settleDebt.isSuccess;
+  // Lấy ngay từ response gạch nợ, không chờ suggestion refetch
+  const kvPaymentCode =
+    sug?.kv_payment_code ?? settleDebt.data?.kv_payment_code ?? null;
+  // Mã HĐĐT/HD khớp nhưng tiền lệch → backend không tạo settlement
+  const codeMismatch =
+    !!sug?.matched &&
+    (sug.match_how === 'einvoice' || sug.match_how === 'invoice-code') &&
+    sug.settlement_id == null &&
+    sug.sum_remaining > 0;
+  const title = !sug?.matched
+    ? 'Gợi ý gạch nợ ATY'
+    : settled
+      ? '✅ Đã gạch nợ ATY'
+      : confident
+        ? '🎯 Khớp chắc chắn — chờ duyệt'
+        : codeMismatch
+          ? '⚠️ Mã khớp nhưng tiền lệch'
+          : '🧾 Gợi ý gạch nợ ATY';
+
+  const handleSettle = () => {
+    if (sug?.settlement_id == null) return;
+    settleDebt.mutate(sug.settlement_id);
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Gợi ý gạch nợ ATY</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            Copy thông tin bên dưới rồi tạo phiếu thu trên KiotViet
+            {confident
+              ? `Mã ${sug.match_how === 'einvoice' ? 'HĐĐT' : 'hóa đơn'} khớp — bấm "Duyệt & gạch nợ", hệ thống tự lập phiếu thu trên KiotViet`
+              : 'Copy thông tin bên dưới rồi tạo phiếu thu trên KiotViet'}
             {sug?.matched ? ` — ${sug.customer_name ?? sug.customer_code}` : ''}
           </DialogDescription>
         </DialogHeader>
@@ -117,14 +178,30 @@ export function DebtSettlementDialog({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant="secondary" className="text-[10px]">
-                {sug.match_how}
+                {MATCH_LABELS[sug.match_how] ?? sug.match_how}
                 {sug.range_start && sug.range_end
                   ? ` ${fmtDate(sug.range_start)}→${fmtDate(sug.range_end)}`
                   : ''}
               </Badge>
-              {sug.live && (
+              {sug.live ? (
                 <Badge variant="outline" className="text-[10px]">
                   live KV
+                </Badge>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="border-orange-500/50 text-[10px] text-orange-600"
+                  title="KiotViet API lỗi — dùng dữ liệu DB, có thể chưa cập nhật"
+                >
+                  DB (có thể cũ)
+                </Badge>
+              )}
+              {sug.is_test && (
+                <Badge
+                  variant="outline"
+                  className="border-purple-500/50 text-[10px] text-purple-600"
+                >
+                  TEST
                 </Badge>
               )}
               {sug.diff !== 0 && (
@@ -132,17 +209,47 @@ export function DebtSettlementDialog({
                   variant="outline"
                   className={cn(
                     'text-[10px]',
-                    sug.diff > 0
+                    sug.diff < 0
                       ? 'border-orange-500/50 text-orange-600'
                       : 'border-blue-500/50 text-blue-600'
                   )}
                 >
+                  {/* diff = CK − tổng đơn: dương = thừa, âm = thiếu */}
                   {sug.diff > 0
-                    ? `CK thiếu ${fmtVnd(sug.diff)}`
-                    : `CK thừa ${fmtVnd(-sug.diff)}`}
+                    ? `CK thừa ${fmtVnd(sug.diff)}`
+                    : `CK thiếu ${fmtVnd(-sug.diff)}`}
                 </Badge>
               )}
             </div>
+
+            {kvPaymentCode && (
+              <a
+                href={kvCashFlowUrl(kvPaymentCode)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-400"
+              >
+                <CheckCircle2 className="size-4 shrink-0" />
+                <span>
+                  Phiếu thu <span className="font-mono">{kvPaymentCode}</span> —
+                  xem trên KiotViet
+                </span>
+                <ExternalLink className="ml-auto size-3.5 shrink-0" />
+              </a>
+            )}
+
+            {codeMismatch && (
+              <div className="flex gap-2 rounded-md border border-orange-500/50 bg-orange-500/10 p-2 text-xs text-orange-700 dark:text-orange-400">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <p>
+                  Mã {MATCH_LABELS[sug.match_how]} khớp{' '}
+                  <span className="font-mono">{sug.invoices[0]?.code}</span>{' '}
+                  nhưng CK {fmtVnd(sug.amount)} ≠ còn nợ{' '}
+                  {fmtVnd(sug.sum_remaining)}. Không tự gạch được — kiểm tra rồi
+                  tạo phiếu thu tay trên KiotViet.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-2">
               {/* Chỉ liệt kê đơn vào mô tả khi CK khớp trọn tổng còn lại —
@@ -194,7 +301,7 @@ export function DebtSettlementDialog({
                     >
                       <td className="py-1.5 pr-2 font-mono">{inv.code}</td>
                       <td className="py-1.5 pr-2 text-muted-foreground">
-                        {inv.purchase_date}
+                        {fmtYmd(inv.purchase_date)}
                       </td>
                       <td className="py-1.5 pr-2 text-right text-muted-foreground">
                         {fmtVnd(inv.total)}
@@ -222,6 +329,31 @@ export function DebtSettlementDialog({
         )}
 
         <DialogFooter>
+          {confident && (
+            <Button
+              size="sm"
+              className="gap-1.5"
+              disabled={settleDebt.isPending || settled}
+              onClick={handleSettle}
+            >
+              {settleDebt.isPending ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" />
+                  Đang gạch nợ...
+                </>
+              ) : settled ? (
+                <>
+                  <CheckCircle2 className="size-3.5" />
+                  Đã gạch {kvPaymentCode ?? ''}
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="size-3.5" />
+                  Duyệt & gạch nợ
+                </>
+              )}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
