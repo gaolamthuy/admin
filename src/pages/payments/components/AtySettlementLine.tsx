@@ -16,6 +16,11 @@ const STYLES = {
     arrow: 'text-emerald-400',
     Icon: CheckCircle2,
   },
+  manual: {
+    box: 'border-emerald-500/60 bg-emerald-500/[0.03] text-emerald-700/80 hover:bg-emerald-500/10 dark:text-emerald-400/80',
+    arrow: 'text-emerald-400/70',
+    Icon: CheckCircle2,
+  },
   pending: {
     box: 'border-amber-500 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:text-amber-400',
     arrow: 'text-amber-400',
@@ -31,31 +36,44 @@ const STYLES = {
 export function AtySettlementLine({
   onOpen,
   status,
+  handleStatus,
   loading = false,
 }: {
   onOpen: () => void;
   status?: AtySettlementStatus;
+  /** glt_payment.handle_status — 'settled_manual' = admin đã gạch tay trên KV */
+  handleStatus?: string | null;
   loading?: boolean;
 }) {
-  const state = status?.state ?? 'none';
+  // Settlement tự động (glt_debt_settlements) ưu tiên hơn đánh dấu tay
+  const state: keyof typeof STYLES =
+    status && status.state !== 'none'
+      ? status.state
+      : handleStatus === 'settled_manual'
+        ? 'manual'
+        : 'none';
   const { box, arrow, Icon } = STYLES[state];
   const invoices = status?.invoiceCodes.join(', ') ?? '';
 
   const label =
     state === 'settled'
       ? `Đã gạch nợ${status?.kvPaymentCodes.length ? ` · ${status.kvPaymentCodes.join(', ')}` : ''}`
-      : state === 'pending'
-        ? `Chờ duyệt gạch nợ · ${invoices}`
-        : loading
-          ? 'Gạch nợ ATY…'
-          : 'Gạch nợ ATY · chưa xử lý';
+      : state === 'manual'
+        ? 'Đã gạch nợ · xử lí tay'
+        : state === 'pending'
+          ? `Chờ duyệt gạch nợ · ${invoices}`
+          : loading
+            ? 'Gạch nợ ATY…'
+            : 'Gạch nợ ATY · chưa xử lý';
 
   const title =
     state === 'settled'
       ? `Đã lập phiếu thu trên KiotViet cho ${invoices}`
-      : state === 'pending'
-        ? `Khớp chắc chắn ${invoices} — mở để duyệt & gạch nợ`
-        : 'Chưa có ghi nhận gạch nợ — mở để xem gợi ý (có thể đã gạch tay trên KiotViet)';
+      : state === 'manual'
+        ? 'Admin đã gạch tay trên KiotViet'
+        : state === 'pending'
+          ? `Khớp chắc chắn ${invoices} — mở để duyệt & gạch nợ`
+          : 'Chưa có ghi nhận gạch nợ — mở để xem gợi ý (có thể đã gạch tay trên KiotViet)';
 
   return (
     <button

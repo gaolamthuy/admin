@@ -775,6 +775,7 @@ export const PaymentsList = () => {
                               {isAdmin && atyRef && (
                                 <AtySettlementLine
                                   status={atyStatusMap?.get(payment.id)}
+                                  handleStatus={payment.handle_status}
                                   loading={atyStatusLoading}
                                   onOpen={() => setAtyDialogRef(atyRef)}
                                 />
