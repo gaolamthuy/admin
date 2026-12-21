@@ -25,11 +25,12 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination';
-import { ArrowDown, Loader2, Printer, Search, X } from 'lucide-react';
+import { ArrowDown, Loader2, Printer, Search, Send, X } from 'lucide-react';
 import { formatDateTime } from '@/utils/date';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { usePrintInvoice } from './hooks/usePrintInvoice';
+import { useShareInvoiceZalo } from './hooks/useShareInvoiceZalo';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 
@@ -67,6 +68,10 @@ export const InvoicesList = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const { data: invoices = [], isLoading } = useInvoices(debouncedSearch);
   const { printInvoice, isLoading: isPrinting } = usePrintInvoice();
+  const { shareInvoiceZalo } = useShareInvoiceZalo();
+  // HĐ đang gửi / đã gửi trong phiên này — tải lại trang mới bật lại nút
+  const [sharingIds, setSharingIds] = useState<Set<number>>(new Set());
+  const [sharedIds, setSharedIds] = useState<Set<number>>(new Set());
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -120,6 +125,28 @@ export const InvoicesList = () => {
         error instanceof Error ? error.message : 'Có lỗi xảy ra khi in hóa đơn';
       toast.error('In hóa đơn thất bại', {
         description: message,
+      });
+    }
+  };
+
+  /**
+   * Gửi phiếu + QR vào nhóm Zalo staff (KH test → Discord dev, xử lý ở
+   * Windmill). Gửi xong khóa nút đến khi tải lại trang.
+   */
+  const handleShareZalo = async (invoice: Invoice) => {
+    const kvId = invoice.kiotviet_id;
+    if (!kvId || sharingIds.has(kvId) || sharedIds.has(kvId)) return;
+    setSharingIds(prev => new Set(prev).add(kvId));
+    try {
+      await shareInvoiceZalo(kvId);
+      setSharedIds(prev => new Set(prev).add(kvId));
+    } catch {
+      // toast lỗi đã hiện trong hook — cho bấm lại
+    } finally {
+      setSharingIds(prev => {
+        const next = new Set(prev);
+        next.delete(kvId);
+        return next;
       });
     }
   };
@@ -214,6 +241,27 @@ export const InvoicesList = () => {
                             <Printer className="mr-1 h-4 w-4" />
                             {isPrinting ? 'Đang xử lý...' : 'In lại'}
                           </Button>
+                          {(() => {
+                            const kvId = invoice.kiotviet_id;
+                            const sending = !!kvId && sharingIds.has(kvId);
+                            const sent = !!kvId && sharedIds.has(kvId);
+                            return (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={!kvId || sending || sent}
+                                onClick={() => void handleShareZalo(invoice)}
+                                title="Gửi ảnh phiếu + QR thanh toán vào nhóm Zalo staff"
+                              >
+                                {sending ? (
+                                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Send className="mr-1 h-4 w-4" />
+                                )}
+                                {sent ? 'Đã gửi' : 'Gửi Zalo'}
+                              </Button>
+                            );
+                          })()}
                         </div>
                       </TableCell>
                     </TableRow>

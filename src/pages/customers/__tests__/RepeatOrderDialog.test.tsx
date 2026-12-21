@@ -15,7 +15,7 @@ const mockCreateRepeatInvoice = vi.fn();
 const mockPrintInvoice = vi.fn();
 const mockShareInvoiceZalo = vi.fn();
 
-vi.mock('../hooks/useShareInvoiceZalo', () => ({
+vi.mock('@/pages/invoices/hooks/useShareInvoiceZalo', () => ({
   useShareInvoiceZalo: () => ({
     shareInvoiceZalo: mockShareInvoiceZalo,
     isSharing: false,

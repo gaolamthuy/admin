@@ -45,7 +45,7 @@ import type {
   CreateRepeatInvoiceResult,
   CreateRepeatInvoicePayload,
 } from '../hooks/useCreateRepeatInvoice';
-import { useShareInvoiceZalo } from '../hooks/useShareInvoiceZalo';
+import { useShareInvoiceZalo } from '@/pages/invoices/hooks/useShareInvoiceZalo';
 import { useLastInvoice } from '../hooks/useLastInvoice';
 import {
   useCustomerOrderTemplate,

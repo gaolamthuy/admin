@@ -1,9 +1,10 @@
 /**
  * Hook gửi phiếu HĐ + QR thanh toán vào nhóm Zalo staff — gọi Windmill
- * f/frontend_admin/share_invoice_zalo (render phiếu → screenshot → upload
- * storage → sendGroupMedia 2 ảnh: phiếu + QR VietQR).
+ * f/frontend_admin/share_invoice_zalo (render phiếu có QR nhúng → screenshot →
+ * upload storage → gửi 1 ảnh phiếu; ảnh QR riêng chỉ gửi khi fallback).
+ * KH test → DM Zalo chủ shop (hoặc Discord dev nếu chưa link Zalo).
  *
- * @module pages/customers/hooks/useShareInvoiceZalo
+ * @module pages/invoices/hooks/useShareInvoiceZalo
  */
 
 import { useCallback, useState } from 'react';
@@ -18,12 +19,12 @@ const DEFAULT_ERROR_MESSAGE = 'Không gửi được Zalo. Vui lòng thử lại
 
 export interface ShareInvoiceZaloResult {
   status: string;
-  channel: 'discord' | 'zalo';
+  channel: 'discord' | 'zalo' | 'zalo-dm';
   invoice_code: string;
   total: number | null;
   group_id?: string;
   receipt_url: string;
-  qr_url: string;
+  qr_url: string | null;
 }
 
 export const useShareInvoiceZalo = () => {
@@ -66,13 +67,17 @@ export const useShareInvoiceZalo = () => {
 
         const result = (await response.json()) as ShareInvoiceZaloResult;
 
-        // KH test → Discord dev, khách thật → nhóm Zalo staff
+        // KH test → DM Zalo / Discord dev, khách thật → nhóm Zalo staff
         if (result.channel === 'discord') {
           toast.success('Đã gửi Discord (đơn test)', {
-            description: `HĐ ${result.invoice_code} — phiếu + QR vào channel dev`,
+            description: `HĐ ${result.invoice_code} — phiếu vào channel dev`,
+          });
+        } else if (result.channel === 'zalo-dm') {
+          toast.success('Đã gửi Zalo riêng (đơn test)', {
+            description: `HĐ ${result.invoice_code} — không gửi vào nhóm staff`,
           });
         } else {
-          toast.success('Đã gửi phiếu + QR vào nhóm Zalo', {
+          toast.success('Đã gửi phiếu vào nhóm Zalo', {
             description: `HĐ ${result.invoice_code} — nhóm ${result.group_id ?? ''}`,
           });
         }
