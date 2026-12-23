@@ -25,13 +25,14 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination';
-import { ArrowDown, Loader2, Printer, Search, Send, X } from 'lucide-react';
+import { ArrowDown, Loader2, Receipt, Search, X } from 'lucide-react';
 import { formatDateTime } from '@/utils/date';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { usePrintInvoice } from './hooks/usePrintInvoice';
 import { useShareInvoiceZalo } from './hooks/useShareInvoiceZalo';
-import { toast } from 'sonner';
+import { InvoiceDetailDialog } from './components/InvoiceDetailDialog';
+import { ReceiptPreviewDialog } from './components/ReceiptPreviewDialog';
+import { getInvoicePaymentStatus } from './utils/paymentStatus';
 import { Input } from '@/components/ui/input';
 
 /**
@@ -61,13 +62,32 @@ const getStatusBadge = (statusValue: string | null) => {
 };
 
 /**
+ * Badge đã trả / chưa trả tiền
+ */
+const getPaymentBadge = (invoice: Invoice) => {
+  const status = getInvoicePaymentStatus(invoice);
+  if (!status) return <span className="text-muted-foreground">-</span>;
+  return status === 'paid' ? (
+    <Badge variant="outline">Đã trả</Badge>
+  ) : (
+    <Badge variant="destructive">Chưa trả</Badge>
+  );
+};
+
+/**
  * Invoices List Page Component
  */
 export const InvoicesList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const { data: invoices = [], isLoading } = useInvoices(debouncedSearch);
-  const { printInvoice, isLoading: isPrinting } = usePrintInvoice();
+  const {
+    data: invoices = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useInvoices(debouncedSearch);
+  const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null);
+  const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const { shareInvoiceZalo } = useShareInvoiceZalo();
   // HĐ đang gửi / đã gửi trong phiên này — tải lại trang mới bật lại nút
   const [sharingIds, setSharingIds] = useState<Set<number>>(new Set());
@@ -105,29 +125,6 @@ export const InvoicesList = () => {
       window.clearTimeout(timer);
     };
   }, [searchTerm]);
-
-  /**
-   * Xử lý in lại hóa đơn
-   */
-  const handlePrintInvoice = async (invoice: Invoice) => {
-    if (!invoice.kiotviet_id) {
-      toast.error('Không tìm thấy mã KiotViet của hóa đơn');
-      return;
-    }
-
-    try {
-      await printInvoice(invoice.kiotviet_id);
-      toast.success('Đang mở hóa đơn để in', {
-        description: `Hóa đơn ${invoice.code || ''}`,
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Có lỗi xảy ra khi in hóa đơn';
-      toast.error('In hóa đơn thất bại', {
-        description: message,
-      });
-    }
-  };
 
   /**
    * Gửi phiếu + QR vào nhóm Zalo staff (KH test → Discord dev, xử lý ở
@@ -186,6 +183,19 @@ export const InvoicesList = () => {
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin" />
             </div>
+          ) : isError && invoices.length === 0 ? (
+            <div className="text-center py-12" role="alert">
+              <p className="text-destructive">
+                Không tải được danh sách hóa đơn
+              </p>
+              <Button
+                variant="outline"
+                className="mt-4"
+                onClick={() => void refetch()}
+              >
+                Thử lại
+              </Button>
+            </div>
           ) : invoices.length === 0 ? (
             <div className="text-center py-12">
               <p className="text-muted-foreground">Chưa có hóa đơn nào</p>
@@ -204,6 +214,7 @@ export const InvoicesList = () => {
                     </TableHead>
                     <TableHead>Khách hàng</TableHead>
                     <TableHead className="text-right">Tổng tiền</TableHead>
+                    <TableHead>Thanh toán</TableHead>
                     <TableHead>Trạng thái</TableHead>
                     <TableHead>NV bán</TableHead>
                     <TableHead className="text-right">Thao tác</TableHead>
@@ -211,9 +222,20 @@ export const InvoicesList = () => {
                 </TableHeader>
                 <TableBody>
                   {paginatedInvoices.map(invoice => (
-                    <TableRow key={invoice.id}>
+                    <TableRow
+                      key={invoice.id}
+                      className="cursor-pointer"
+                      onClick={() => setDetailInvoice(invoice)}
+                    >
                       <TableCell className="font-medium">
-                        {invoice.code || `#${invoice.id}`}
+                        {/* Click nổi lên TableRow; button để dùng được bàn phím */}
+                        <button
+                          type="button"
+                          className="cursor-pointer hover:underline"
+                          title="Xem chi tiết hóa đơn"
+                        >
+                          {invoice.code || `#${invoice.id}`}
+                        </button>
                       </TableCell>
                       <TableCell>
                         {invoice.purchase_date
@@ -226,42 +248,32 @@ export const InvoicesList = () => {
                       <TableCell className="text-right">
                         {formatVND(invoice.total)}
                       </TableCell>
+                      <TableCell>{getPaymentBadge(invoice)}</TableCell>
                       <TableCell>
                         {getStatusBadge(invoice.status_value)}
                       </TableCell>
                       <TableCell>{invoice.sold_by_name || '-'}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell
+                        className="cursor-default text-right"
+                        onClick={event => event.stopPropagation()}
+                      >
                         <div className="flex items-center justify-end gap-2">
+                          {!!invoice.kiotviet_id &&
+                            sharedIds.has(invoice.kiotviet_id) && (
+                              <span className="text-xs text-muted-foreground">
+                                Đã gửi Zalo
+                              </span>
+                            )}
                           <Button
                             variant="ghost"
                             size="sm"
-                            disabled={isPrinting || !invoice.kiotviet_id}
-                            onClick={() => handlePrintInvoice(invoice)}
+                            disabled={!invoice.kiotviet_id}
+                            onClick={() => setPreviewInvoice(invoice)}
+                            title="Xem phiếu trước khi gửi Zalo hoặc in"
                           >
-                            <Printer className="mr-1 h-4 w-4" />
-                            {isPrinting ? 'Đang xử lý...' : 'In lại'}
+                            <Receipt className="mr-1 h-4 w-4" />
+                            Xem phiếu
                           </Button>
-                          {(() => {
-                            const kvId = invoice.kiotviet_id;
-                            const sending = !!kvId && sharingIds.has(kvId);
-                            const sent = !!kvId && sharedIds.has(kvId);
-                            return (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={!kvId || sending || sent}
-                                onClick={() => void handleShareZalo(invoice)}
-                                title="Gửi ảnh phiếu + QR thanh toán vào nhóm Zalo staff"
-                              >
-                                {sending ? (
-                                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                                ) : (
-                                  <Send className="mr-1 h-4 w-4" />
-                                )}
-                                {sent ? 'Đã gửi' : 'Gửi Zalo'}
-                              </Button>
-                            );
-                          })()}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -402,6 +414,25 @@ export const InvoicesList = () => {
           )}
         </CardContent>
       </Card>
+
+      <InvoiceDetailDialog
+        invoice={detailInvoice}
+        onClose={() => setDetailInvoice(null)}
+        formatMoney={formatVND}
+        renderStatus={getStatusBadge}
+        renderPayment={getPaymentBadge}
+      />
+
+      {previewInvoice?.kiotviet_id && (
+        <ReceiptPreviewDialog
+          key={previewInvoice.id}
+          invoice={previewInvoice}
+          onClose={() => setPreviewInvoice(null)}
+          onShare={invoice => void handleShareZalo(invoice)}
+          isSharing={sharingIds.has(previewInvoice.kiotviet_id)}
+          isShared={sharedIds.has(previewInvoice.kiotviet_id)}
+        />
+      )}
     </div>
   );
 };

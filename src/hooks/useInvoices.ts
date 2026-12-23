@@ -29,6 +29,8 @@ export interface Invoice {
   description: string | null;
   sale_channel_name: string | null;
   created_at: string | null;
+  /** Công nợ hiện tại của khách; null nếu khách lẻ hoặc không có quyền xem */
+  customer: { debt: number | null; synced_at: string | null } | null;
 }
 
 /**
@@ -65,7 +67,8 @@ export const useInvoices = (searchTerm?: string) => {
           discount,
           description,
           sale_channel_name,
-          created_at
+          created_at,
+          customer:kv_customers!kv_invoices_kiotviet_customer_id_fkey(debt, synced_at)
         `
       );
 
@@ -86,7 +89,7 @@ export const useInvoices = (searchTerm?: string) => {
 
       if (error) throw error;
 
-      return (data || []) as Invoice[];
+      return (data || []) as unknown as Invoice[];
     },
     enabled: !!session,
     staleTime: 30 * 1000,
