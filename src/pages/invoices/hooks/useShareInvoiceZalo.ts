@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import { env } from '@/lib/env';
 import { getWindmillApiUrl } from '@/lib/windmill';
 
-const SCRIPT_PATH =
+export const SHARE_INVOICE_SCRIPT_PATH =
   'jobs/run_wait_result/p/f/frontend_admin/share_invoice_zalo';
 
 const DEFAULT_ERROR_MESSAGE = 'Không gửi được Zalo. Vui lòng thử lại.';
@@ -42,7 +42,7 @@ export const useShareInvoiceZalo = () => {
         );
       }
 
-      const url = getWindmillApiUrl('w', SCRIPT_PATH);
+      const url = getWindmillApiUrl('w', SHARE_INVOICE_SCRIPT_PATH);
 
       setIsSharing(true);
       setErrorMessage(null);
