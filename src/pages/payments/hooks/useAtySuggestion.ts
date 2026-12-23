@@ -17,6 +17,13 @@ export interface AtySuggestionInvoice {
   remaining: number;
 }
 
+/** 1 dòng phiếu thu KiotViet có chứa mã FT của CK */
+export interface AtyReceipt {
+  code: string;
+  invoice_code: string;
+  amount: number;
+}
+
 export interface AtySuggestion {
   matched: boolean;
   reason?: string;
@@ -39,6 +46,8 @@ export interface AtySuggestion {
   kv_payment_code: string | null;
   is_test: boolean;
   approve_url: string | null;
+  /** Có khi match_how = 'kv-receipt' */
+  receipts?: AtyReceipt[];
 }
 
 async function callWindmill(ref: string): Promise<AtySuggestion> {
