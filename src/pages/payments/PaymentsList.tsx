@@ -911,6 +911,8 @@ export const PaymentsList = () => {
           setAtyDialogRef(null);
           // Mở dialog có thể vừa tạo dòng pending / vừa gạch xong
           queryClient.invalidateQueries({ queryKey: [ATY_SETTLEMENTS_KEY] });
+          // Dialog có thể vừa nhận diện phiếu thu và đánh dấu CK đã gạch
+          queryClient.invalidateQueries({ queryKey: ['payments'] });
         }}
       />
     </div>

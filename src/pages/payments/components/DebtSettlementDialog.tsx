@@ -1,6 +1,8 @@
 /**
  * DebtSettlementDialog — gạch nợ ATY.
- * 2 chế độ:
+ * 3 chế độ:
+ * - ĐÃ GẠCH (kv-receipt / manual): KiotViet đã có phiếu thu chứa mã FT, hoặc
+ *   admin đã đánh dấu tay → chỉ hiện phiếu thu, không gợi ý gì thêm.
  * - CONFIDENT (mã HĐĐT/HD khớp): hiện nút "Duyệt & gạch nợ" → Windmill
  *   settle_aty_debt POST /payments lên KiotViet, tự lập phiếu thu.
  * - SUGGESTION-ONLY (fallback): copy station như cũ — admin tạo phiếu thu tay
@@ -30,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useAtySuggestion } from '../hooks/useAtySuggestion';
 import { useSettleDebt } from '../hooks/useSettleDebt';
+import { MarkManualForm } from './MarkManualForm';
 
 const fmtVnd = (n: number) => `${n.toLocaleString('vi-VN')}đ`;
 
@@ -38,11 +41,13 @@ const kvCashFlowUrl = (code: string) =>
   `https://gaolamthuy.kiotviet.vn/man/#/CashFlow?Code=${encodeURIComponent(code)}`;
 
 const MATCH_LABELS: Record<string, string> = {
+  'kv-receipt': 'Phiếu thu KiotViet',
+  manual: 'Đánh dấu tay',
   einvoice: 'Mã HĐĐT',
   'invoice-code': 'Mã hóa đơn',
   'exact-amount': 'Đúng số tiền',
   'aty-range': 'Khoảng ngày',
-  fifo: 'FIFO',
+  fifo: 'Phỏng đoán',
 };
 
 /** 'YYYY-MM-DD' → 'DD/MM/YYYY' (không qua Date để tránh lệch múi giờ) */
@@ -132,6 +137,22 @@ export function DebtSettlementDialog({
   // Lấy ngay từ response gạch nợ, không chờ suggestion refetch
   const kvPaymentCode =
     sug?.kv_payment_code ?? settleDebt.data?.kv_payment_code ?? null;
+  // CK đã có phiếu thu trên KV nhưng tổng tiền không khớp CK
+  const receiptMismatch =
+    !!sug?.matched && sug.match_how === 'kv-receipt' && sug.diff !== 0;
+  const isGuess = !!sug?.matched && sug.match_how === 'fifo';
+  // 1 CK có thể nằm trong nhiều phiếu thu
+  const receiptCodes = [
+    ...new Set([
+      ...(kvPaymentCode ? kvPaymentCode.split(', ') : []),
+      ...(sug?.receipts ?? []).map(r => r.code),
+    ]),
+  ];
+  const canListInvoices =
+    !!sug?.matched &&
+    !isGuess &&
+    sug.invoices.length > 0 &&
+    sug.sum_remaining === sug.amount;
   // Mã HĐĐT/HD khớp nhưng tiền lệch → backend không tạo settlement
   const codeMismatch =
     !!sug?.matched &&
@@ -146,7 +167,11 @@ export function DebtSettlementDialog({
         ? '🎯 Khớp chắc chắn — chờ duyệt'
         : codeMismatch
           ? '⚠️ Mã khớp nhưng tiền lệch'
-          : '🧾 Gợi ý gạch nợ ATY';
+          : receiptMismatch
+            ? '⚠️ Có phiếu thu nhưng tiền lệch'
+            : isGuess
+              ? '🤔 Chưa xác định được đơn hàng'
+              : '🧾 Gợi ý gạch nợ ATY';
 
   const handleSettle = () => {
     if (sug?.settlement_id == null) return;
@@ -159,9 +184,13 @@ export function DebtSettlementDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {confident
-              ? `Mã ${sug.match_how === 'einvoice' ? 'HĐĐT' : 'hóa đơn'} khớp — bấm "Duyệt & gạch nợ", hệ thống tự lập phiếu thu trên KiotViet`
-              : 'Copy thông tin bên dưới rồi tạo phiếu thu trên KiotViet'}
+            {settled
+              ? 'CK này đã được gạch nợ — không cần tạo thêm phiếu thu'
+              : receiptMismatch
+                ? 'Kiểm tra lại phiếu thu trên KiotViet trước khi tạo thêm'
+                : confident
+                  ? `Mã ${sug.match_how === 'einvoice' ? 'HĐĐT' : 'hóa đơn'} khớp — bấm "Duyệt & gạch nợ", hệ thống tự lập phiếu thu trên KiotViet`
+                  : 'Copy thông tin bên dưới rồi tạo phiếu thu trên KiotViet'}
             {sug?.matched ? ` — ${sug.customer_name ?? sug.customer_code}` : ''}
           </DialogDescription>
         </DialogHeader>
@@ -222,20 +251,31 @@ export function DebtSettlementDialog({
               )}
             </div>
 
-            {kvPaymentCode && (
+            {receiptCodes.map(code => (
               <a
-                href={kvCashFlowUrl(kvPaymentCode)}
+                key={code}
+                href={kvCashFlowUrl(code)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-2 rounded-md border border-emerald-500/50 bg-emerald-500/10 p-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-400"
               >
                 <CheckCircle2 className="size-4 shrink-0" />
                 <span>
-                  Phiếu thu <span className="font-mono">{kvPaymentCode}</span> —
-                  xem trên KiotViet
+                  Phiếu thu <span className="font-mono">{code}</span> — xem trên
+                  KiotViet
                 </span>
                 <ExternalLink className="ml-auto size-3.5 shrink-0" />
               </a>
+            ))}
+
+            {isGuess && (
+              <div className="flex gap-2 rounded-md border border-orange-500/50 bg-orange-500/10 p-2 text-xs text-orange-700 dark:text-orange-400">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <p>
+                  Chỉ là phỏng đoán theo đơn nợ cũ nhất, có thể sai đơn. Đối
+                  chiếu trên KiotViet trước khi gạch.
+                </p>
+              </div>
             )}
 
             {codeMismatch && (
@@ -251,34 +291,42 @@ export function DebtSettlementDialog({
               </div>
             )}
 
-            <div className="space-y-2">
-              {/* Chỉ liệt kê đơn vào mô tả khi CK khớp trọn tổng còn lại —
+            {!settled && !receiptMismatch && (
+              <div className="space-y-2">
+                {/* Chỉ liệt kê đơn vào mô tả khi CK khớp trọn tổng còn lại —
                   ngược lại copy ref trần, tránh dán sai list vào phiếu thu. */}
-              <CopyRow
-                label={`Mô tả${sug.invoices.length > 0 && sug.sum_remaining === sug.amount ? ' (kèm gạch nợ đơn hàng)' : ''}`}
-                value={
-                  sug.invoices.length > 0 && sug.sum_remaining === sug.amount
-                    ? `${sug.ref}\ngạch nợ cho đơn hàng ${sug.invoices
-                        .map(
-                          inv =>
-                            `${inv.code} (${fmtDateFull(inv.purchase_date)})`
-                        )
-                        .join(' + ')}`.slice(0, 500)
-                    : sug.ref
-                }
-                long
-              />
-              <CopyRow label="Số tiền" value={String(sug.amount)} />
-              {sug.received_str && (
-                <CopyRow label="Thời gian" value={sug.received_str} />
-              )}
-            </div>
+                <CopyRow
+                  label={`Mô tả${canListInvoices ? ' (kèm gạch nợ đơn hàng)' : ''}`}
+                  value={
+                    canListInvoices
+                      ? `${sug.ref}\ngạch nợ cho đơn hàng ${sug.invoices
+                          .map(
+                            inv =>
+                              `${inv.code} (${fmtDateFull(inv.purchase_date)})`
+                          )
+                          .join(' + ')}`.slice(0, 500)
+                      : sug.ref
+                  }
+                  long
+                />
+                <CopyRow label="Số tiền" value={String(sug.amount)} />
+                {sug.received_str && (
+                  <CopyRow label="Thời gian" value={sug.received_str} />
+                )}
+              </div>
+            )}
 
             {sug.invoices.length > 0 ? (
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b text-left text-[10px] text-muted-foreground">
-                    <th className="py-1 pr-2 font-medium">Đơn hàng cần thu</th>
+                    <th className="py-1 pr-2 font-medium">
+                      {settled || receiptMismatch
+                        ? 'Đơn hàng đã gạch'
+                        : isGuess
+                          ? 'Đơn phỏng đoán'
+                          : 'Đơn hàng cần thu'}
+                    </th>
                     <th className="py-1 pr-2 font-medium">Ngày</th>
                     <th className="py-1 pr-2 text-right font-medium">Tổng</th>
                     <th className="py-1 text-right font-medium">Còn lại</th>
@@ -313,7 +361,7 @@ export function DebtSettlementDialog({
                   ))}
                 </tbody>
               </table>
-            ) : (
+            ) : settled ? null : (
               <p className="text-xs italic text-muted-foreground">
                 Các đơn hàng trong khoảng này đã trả đủ trên KiotViet — CK có
                 thể đã được gạch rồi
@@ -324,6 +372,10 @@ export function DebtSettlementDialog({
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 {sug.notes.join(' | ')}
               </p>
+            )}
+
+            {!settled && !confident && (
+              <MarkManualForm key={sug.ref} paymentRef={sug.ref} />
             )}
           </div>
         )}
