@@ -149,7 +149,7 @@ export const PaymentsList = () => {
   }, []);
   const [highlightedIds, setHighlightedIds] = useState<Set<string>>(new Set());
   const [countDate, setCountDate] = useState<string | null>(null);
-  const [countPayments, setCountPayments] = useState<Payment[]>([]);
+  const [countSnapshot, setCountSnapshot] = useState<Payment[]>([]);
   const highlightTimeouts = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map()
   );
@@ -303,6 +303,23 @@ export const PaymentsList = () => {
     () => todayPayments.reduce((sum, p) => sum + (p.amount || 0), 0),
     [todayPayments]
   );
+
+  // Kiểm đếm phải dùng đủ giao dịch của ngày, không theo ô tìm kiếm / bộ lọc ATY,
+  // và tự cập nhật khi có giao dịch mới lúc dialog đang mở.
+  const getPaymentsOfDate = useCallback(
+    (date: string) =>
+      payments.filter(p => {
+        const t = p.received_at ?? p.created_at;
+        return t ? formatDate(t, 'YYYY-MM-DD') === date : false;
+      }),
+    [payments]
+  );
+  const countPayments = useMemo(() => {
+    if (!countDate) return [];
+    const current = getPaymentsOfDate(countDate);
+    // Qua 0h, bộ lọc "Hôm nay" không còn trả về ngày đang đếm — giữ bản lúc mở
+    return current.length > 0 ? current : countSnapshot;
+  }, [countDate, getPaymentsOfDate, countSnapshot]);
 
   const allGroups = useMemo(() => {
     const groups: Record<string, Payment[]> = {};
@@ -581,7 +598,7 @@ export const PaymentsList = () => {
                             className="h-7 gap-1.5 px-2 text-xs"
                             onClick={() => {
                               setCountDate(group.date);
-                              setCountPayments(group.items);
+                              setCountSnapshot(getPaymentsOfDate(group.date));
                             }}
                             title="Kiểm đếm tiền mặt cuối ca ngày này (đối chiếu Sổ quỹ KiotViet)"
                           >
