@@ -37,9 +37,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { formatDate } from '@/utils/date';
 import { getProviderLabel } from '@/pages/misc/cash-count/constants';
-import { CashCountBoard } from '@/pages/misc/cash-count/CashCountBoard';
+import {
+  CashCountBoard,
+  type CashCountTotals,
+} from '@/pages/misc/cash-count/CashCountBoard';
 import type { Payment } from '@/hooks/usePayments';
 import { useDailyCashflow } from '../hooks/useDailyCashflow';
+import { CashCountSend } from './CashCountSend';
 
 function formatNumber(n: number): string {
   return n.toLocaleString('vi-VN');
@@ -92,11 +96,12 @@ export function CashCountDialog({
 }: CashCountDialogProps) {
   const { data, isLoading, isError, error, refetch, isRefetching } =
     useDailyCashflow(date);
-  const [totals, setTotals] = useState({ total: 0, sheets: 0 });
-  const handleTotals = useCallback(
-    (t: { total: number; sheets: number }) => setTotals(t),
-    []
-  );
+  const [totals, setTotals] = useState<CashCountTotals>({
+    total: 0,
+    sheets: 0,
+    counts: {},
+  });
+  const handleTotals = useCallback((t: CashCountTotals) => setTotals(t), []);
 
   // Các giao dịch CK bị loại khỏi chênh lệch (không thuộc ca mình) — lưu theo ngày
   const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
@@ -137,12 +142,17 @@ export function CashCountDialog({
   const transferSummary = useMemo(() => {
     let total = 0;
     let count = 0;
+    let excludedTotal = 0;
     payments.forEach(p => {
-      if (excludedIds.has(p.id)) return;
-      total += Number(p.amount) || 0;
+      const amount = Number(p.amount) || 0;
+      if (excludedIds.has(p.id)) {
+        excludedTotal += amount;
+        return;
+      }
+      total += amount;
       count += 1;
     });
-    return { total, count, excluded: payments.length - count };
+    return { total, count, excluded: payments.length - count, excludedTotal };
   }, [payments, excludedIds]);
 
   const diff = useMemo(() => {
@@ -450,6 +460,28 @@ export function CashCountDialog({
                   âm là thừa. Chỉ mang tính gợi ý.
                 </p>
               </section>
+            )}
+
+            {/* Chốt ca — gửi đúng các số đang hiện lên Discord */}
+            {date && (
+              <CashCountSend
+                key={date}
+                sheets={totals.sheets}
+                loading={isLoading || isRefetching}
+                result={{
+                  date,
+                  counts: totals.counts,
+                  transfer: {
+                    total: transferSummary.total,
+                    count: transferSummary.count,
+                    excluded_total: transferSummary.excludedTotal,
+                    excluded_count: transferSummary.excluded,
+                  },
+                  kiotviet: data
+                    ? { total_in: data.totalIn, total_out: data.totalOut }
+                    : null,
+                }}
+              />
             )}
           </div>
         </div>

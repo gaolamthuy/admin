@@ -57,9 +57,15 @@ function formatNumber(n: number): string {
   return n.toLocaleString('vi-VN');
 }
 
+export interface CashCountTotals {
+  total: number;
+  sheets: number;
+  counts: CountMap;
+}
+
 interface CashCountBoardProps {
   storageKey: string;
-  onTotals?: (totals: { total: number; sheets: number }) => void;
+  onTotals?: (totals: CashCountTotals) => void;
   className?: string;
   /** Chế độ gọn (ảnh tiền nhỏ hơn) — dùng trong dialog */
   compact?: boolean;
@@ -91,8 +97,8 @@ export function CashCountBoard({
   }, [counts]);
 
   useEffect(() => {
-    onTotals?.({ total, sheets });
-  }, [onTotals, total, sheets]);
+    onTotals?.({ total, sheets, counts });
+  }, [onTotals, total, sheets, counts]);
 
   const setCount = (denom: number, value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 6);
