@@ -19,6 +19,10 @@ const result = {
     count: 1,
     excluded_total: 300000,
     excluded_count: 2,
+    excluded_items: [
+      { amount: 200000, ref: 'FT1,NGUYEN VAN A,chuyen tien' },
+      { amount: 100000, ref: null },
+    ],
   },
   kiotviet: { total_in: 1400850, total_out: 0 },
 };
