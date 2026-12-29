@@ -29,6 +29,13 @@ vi.mock('../hooks/useReceiptPreview', () => ({
     mockUseReceiptPreview(id, kind),
 }));
 
+const mockCopyReceiptImage = vi.fn();
+
+vi.mock('../utils/copyReceiptImage', () => ({
+  copyReceiptImage: (html: string, fileName: string) =>
+    mockCopyReceiptImage(html, fileName),
+}));
+
 const invoices = [
   {
     id: 1,
@@ -248,5 +255,28 @@ describe('InvoicesList — Xem phiếu', () => {
     expect(write).toHaveBeenCalledWith('<p>phieu print</p>');
     expect(mockShareInvoiceZalo).not.toHaveBeenCalled();
     open.mockRestore();
+  });
+
+  it('Copy ảnh → copy đúng phiếu đang xem, không gửi; lỗi thì bấm lại được', async () => {
+    mockCopyReceiptImage
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce('copied');
+    renderWithProviders(<InvoicesList />);
+
+    openReceipt('HD000001');
+    const copyButton = screen.getByRole('button', { name: 'Copy ảnh' });
+    fireEvent.click(copyButton);
+    expect(copyButton).toBeDisabled();
+    await waitFor(() => expect(copyButton).toBeEnabled());
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Phiếu in' }));
+    fireEvent.click(copyButton);
+    await waitFor(() => expect(copyButton).toBeEnabled());
+
+    expect(mockCopyReceiptImage.mock.calls).toEqual([
+      ['<p>phieu zalo</p>', 'HD000001.png'],
+      ['<p>phieu print</p>', 'HD000001.png'],
+    ]);
+    expect(mockShareInvoiceZalo).not.toHaveBeenCalled();
   });
 });

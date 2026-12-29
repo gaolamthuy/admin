@@ -6,7 +6,7 @@
  */
 
 import { useState } from 'react';
-import { Loader2, Printer, Send } from 'lucide-react';
+import { Copy, Loader2, Printer, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,6 +23,7 @@ import {
   useReceiptPreview,
   type ReceiptKind,
 } from '../hooks/useReceiptPreview';
+import { copyReceiptImage } from '../utils/copyReceiptImage';
 
 interface ReceiptPreviewDialogProps {
   invoice: Invoice;
@@ -60,6 +61,33 @@ export const ReceiptPreviewDialog = ({
     refetch,
   } = useReceiptPreview(invoice.kiotviet_id, kind);
   const ready = !!html && !isFetching && !error;
+  const [isCopying, setIsCopying] = useState(false);
+
+  const handleCopy = async () => {
+    if (!html) return;
+    setIsCopying(true);
+    try {
+      const result = await copyReceiptImage(
+        html,
+        `${invoice.code || invoice.id}.png`
+      );
+      if (result === 'copied') {
+        toast.success('Đã copy ảnh phiếu', {
+          description: 'Bấm Ctrl+V để dán.',
+        });
+      } else {
+        toast.info('Trình duyệt không cho copy ảnh', {
+          description: 'Đã tải ảnh phiếu về máy.',
+        });
+      }
+    } catch (err) {
+      toast.error('Không copy được ảnh phiếu', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsCopying(false);
+    }
+  };
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
@@ -115,6 +143,18 @@ export const ReceiptPreviewDialog = ({
         </Tabs>
 
         <DialogFooter>
+          <Button
+            variant="outline"
+            disabled={!ready || isCopying}
+            onClick={() => void handleCopy()}
+          >
+            {isCopying ? (
+              <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+            ) : (
+              <Copy className="mr-1 h-4 w-4" />
+            )}
+            Copy ảnh
+          </Button>
           {kind === 'zalo' ? (
             <Button
               disabled={!ready || isSharing || isShared}
