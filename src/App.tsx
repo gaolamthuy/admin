@@ -18,6 +18,7 @@ import { ProductShow } from '@/pages/products/ProductShow';
 import { PurchaseOrderList } from '@/pages/purchase-orders/PurchaseOrderList';
 import { PurchaseOrderCreate } from '@/pages/purchase-orders/PurchaseOrderCreate';
 import { PurchaseOrderShow } from '@/pages/purchase-orders/PurchaseOrderShow';
+import { SupplierCosts } from '@/pages/purchase-orders/SupplierCosts';
 import { CustomersList } from '@/pages/customers/CustomersList';
 import { CustomerShow } from '@/pages/customers/CustomerShow';
 import { PaymentsList } from '@/pages/payments/PaymentsList';
@@ -79,6 +80,16 @@ function App() {
                 <ProtectedRoute>
                   <Layout>
                     <PurchaseOrderCreate />
+                  </Layout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/purchase-orders/supplier-costs"
+              element={
+                <ProtectedRoute requireAdmin>
+                  <Layout>
+                    <SupplierCosts />
                   </Layout>
                 </ProtectedRoute>
               }

@@ -15,9 +15,11 @@ import { useTemplates } from './hooks/useTemplates';
 import { useCreatePurchaseOrder } from './hooks/useCreatePurchaseOrder';
 import {
   useSupplierCostDefaults,
-  useUpsertSupplierCostDefault,
   useSupplierSurchargeHistory,
   useInsertSurchargeHistory,
+  useSurchargeTypes,
+  getSavedCostNote,
+  toSurchargeValues,
 } from './hooks/useSupplierCostDefaults';
 import { useIsAdmin } from '@/hooks/useAuth';
 import {
@@ -58,11 +60,12 @@ import {
 import { cn } from '@/lib/utils';
 import { formatDate, formatDaysAgo } from '@/utils/date';
 
-// Các loại chi phí nhập hàng (mã CHK* từ KiotViet — route vào ex_return_third_party)
-const SURCHARGE_TYPES = [
-  { code: 'CHK000002', label: 'Cước xe' },
-  { code: 'CHK000001', label: 'Xuống gạo' },
-] as const;
+// Chi phí sửa riêng cho đơn đang tạo, gắn với 1 NCC
+interface SurchargeOverride {
+  supplierId: number;
+  values: Record<string, number>;
+  note: string;
+}
 
 /**
  * Purchase Order Create Page Component với step-based flow
@@ -150,145 +153,117 @@ export const PurchaseOrderCreate = () => {
   const [pageSubmitting, setPageSubmitting] = useState(false);
   const isSubmitting = pageSubmitting || hookSubmitting;
 
+  // Loại chi phí nhập hàng (mã CHK* từ KiotViet — route vào ex_return_third_party)
+  const {
+    surchargeTypes,
+    isLoading: surchargeTypesLoading,
+    error: surchargeTypesError,
+    refetch: refetchSurchargeTypes,
+  } = useSurchargeTypes();
+
   // Default surcharges của supplier đã chọn (cước xe, xuống gạo...)
-  const { data: costDefaults = [] } = useSupplierCostDefaults(
-    form.selectedSupplier?.kiotviet_id
-  );
-  const upsertDefault = useUpsertSupplierCostDefault();
+  const selectedSupplierId = form.selectedSupplier?.kiotviet_id;
+  const {
+    data: costDefaultsData,
+    isLoading: costDefaultsLoading,
+    error: costDefaultsError,
+    refetch: refetchCostDefaults,
+  } = useSupplierCostDefaults(selectedSupplierId);
   const insertHistory = useInsertSurchargeHistory();
   const { data: surchargeHistory = {} } = useSupplierSurchargeHistory(
     form.selectedSupplier?.kiotviet_id
   );
 
-  // State giá trị surcharge (editable) — prefill từ defaults khi supplier đổi
-  const [surchargeValues, setSurchargeValues] = useState<
-    Record<string, number>
-  >({});
-  // 1 note chung cho toàn bộ chi phí nhập (lưu giống nhau cho mọi cost_type)
-  const [surchargeNote, setSurchargeNote] = useState('');
+  // Chưa có chi phí mặc định thì không cho tạo đơn, tránh gửi thiếu chi phí
+  const surchargesLoading = surchargeTypesLoading || costDefaultsLoading;
+  const surchargesFailed =
+    (!!surchargeTypesError && surchargeTypes.length === 0) ||
+    (!!costDefaultsError && !costDefaultsData);
+  const surchargesBlocked = surchargesLoading || surchargesFailed;
+  const visibleSurchargeTypes = surchargesBlocked ? [] : surchargeTypes;
+
+  // Chi phí = mặc định của NCC + phần sửa riêng cho đơn này
+  const [surchargeOverride, setSurchargeOverride] =
+    useState<SurchargeOverride | null>(null);
   const [editingSurcharges, setEditingSurcharges] = useState(false);
-  const [savingSurcharges, setSavingSurcharges] = useState(false);
   const [isTestSwitch, setIsTestSwitch] = useState(false);
 
-  // Phụ thuộc vào nội dung (string key) thay vì ref array để tránh render loop
-  const costDefaultsKey = costDefaults
-    .map(
-      d =>
-        `${d.cost_type_code}:${d.default_value}:${d.note ?? ''}:${d.updated_at ?? ''}`
-    )
-    .join('|');
+  const activeOverride =
+    surchargeOverride && surchargeOverride.supplierId === selectedSupplierId
+      ? surchargeOverride
+      : null;
 
-  // Note chung + thời gian lưu gần nhất (lưu là ghi cùng note cho mọi row)
-  const savedNoteInfo = useMemo(() => {
-    const withNote = [...costDefaults]
-      .filter(d => d.note && d.updated_at)
-      .sort(
-        (a, b) =>
-          new Date(b.updated_at!).getTime() - new Date(a.updated_at!).getTime()
-      );
-    const latest = [...costDefaults]
-      .filter(d => d.updated_at)
-      .sort(
-        (a, b) =>
-          new Date(b.updated_at!).getTime() - new Date(a.updated_at!).getTime()
-      )[0];
-    return {
-      note: withNote[0]?.note ?? costDefaults.find(d => d.note)?.note ?? null,
-      updatedAt: latest?.updated_at ?? null,
-    };
-  }, [costDefaults]);
+  const defaultSurchargeValues = useMemo(
+    () => toSurchargeValues(surchargeTypes, costDefaultsData ?? []),
+    [surchargeTypes, costDefaultsData]
+  );
+  const surchargeValues = {
+    ...defaultSurchargeValues,
+    ...activeOverride?.values,
+  };
+  // Ghi chú riêng cho đơn này, chỉ lưu vào lịch sử
+  const surchargeNote = activeOverride?.note ?? '';
 
-  useEffect(() => {
-    const next: Record<string, number> = {};
-    SURCHARGE_TYPES.forEach(t => {
-      const def = costDefaults.find(d => d.cost_type_code === t.code);
-      next[t.code] = def ? Number(def.default_value) || 0 : 0;
-    });
-    setSurchargeValues(next);
-    setSurchargeNote(savedNoteInfo.note ?? '');
+  const updateOverride = (
+    change: (prev: SurchargeOverride) => SurchargeOverride
+  ) => {
+    if (selectedSupplierId == null) return;
+    setSurchargeOverride(prev =>
+      change(
+        prev && prev.supplierId === selectedSupplierId
+          ? prev
+          : { supplierId: selectedSupplierId, values: {}, note: '' }
+      )
+    );
+  };
+
+  const setSurchargeValue = (code: string, value: number) =>
+    updateOverride(prev => ({
+      ...prev,
+      values: { ...prev.values, [code]: value },
+    }));
+
+  const resetSurcharges = () => {
+    setSurchargeOverride(null);
     setEditingSurcharges(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [costDefaultsKey]);
+  };
 
-  const totalSurcharges = Object.values(surchargeValues).reduce(
-    (sum, v) => sum + (Number(v) || 0),
+  // Note chung + thời gian lưu gần nhất của cấu hình mặc định
+  const savedNoteInfo = useMemo(
+    () => getSavedCostNote(costDefaultsData ?? []),
+    [costDefaultsData]
+  );
+
+  const totalSurcharges = surchargeTypes.reduce(
+    (sum, t) => sum + (Number(surchargeValues[t.code]) || 0),
     0
   );
 
-  // Auto-capture khi tạo đơn thành công:
-  // 1. Upsert "lần gần nhất" (prefill cho lần sau)
-  // 2. Append vào lịch sử (kèm po_code) — click-to-fill tham chiếu từ đây
-  // Lỗi capture không chặn việc tạo đơn — chỉ cảnh báo.
+  // Khi tạo đơn thành công: chỉ append vào lịch sử (kèm po_code).
+  // Chi phí mặc định chỉ sửa ở trang cấu hình. PO test không ghi lịch sử.
+  // Lỗi ghi lịch sử không chặn việc tạo đơn — chỉ cảnh báo.
   const captureSurcharges = async (poCode: string | null) => {
     const supplierId = form.selectedSupplier?.kiotviet_id;
-    if (!supplierId) return;
+    if (!supplierId || isTestSwitch) return;
     const note = surchargeNote.trim() || null;
     try {
-      const historyRows = SURCHARGE_TYPES.filter(
-        t => (Number(surchargeValues[t.code]) || 0) > 0
-      ).map(t => ({
-        supplier_kiotviet_id: supplierId,
-        cost_type_code: t.code,
-        value: Number(surchargeValues[t.code]) || 0,
-        note,
-        po_code: poCode,
-      }));
+      const historyRows = surchargeTypes
+        .filter(t => (Number(surchargeValues[t.code]) || 0) > 0)
+        .map(t => ({
+          supplier_kiotviet_id: supplierId,
+          cost_type_code: t.code,
+          value: Number(surchargeValues[t.code]) || 0,
+          note,
+          po_code: poCode,
+        }));
 
-      await Promise.all([
-        ...SURCHARGE_TYPES.map(t =>
-          upsertDefault.mutateAsync({
-            supplier_kiotviet_id: supplierId,
-            cost_type_code: t.code,
-            default_value: Number(surchargeValues[t.code]) || 0,
-            note,
-          })
-        ),
-        ...(historyRows.length > 0
-          ? [insertHistory.mutateAsync(historyRows)]
-          : []),
-      ]);
+      if (historyRows.length > 0) {
+        await insertHistory.mutateAsync(historyRows);
+      }
     } catch (e) {
       console.warn('[PO] Capture surcharges failed:', e);
       toast.warning('Đã tạo đơn nhưng chưa ghi lại chi phí lần này');
     }
-  };
-
-  // Lưu thủ công: cập nhật "lần gần nhất" (prefill) mà KHÔNG tạo đơn.
-  // Không ghi vào history — history chỉ dành cho đơn nhập thật (có po_code).
-  const handleSaveSurcharges = async () => {
-    const supplierId = form.selectedSupplier?.kiotviet_id;
-    if (!supplierId) return;
-    setSavingSurcharges(true);
-    try {
-      await Promise.all(
-        SURCHARGE_TYPES.map(t =>
-          upsertDefault.mutateAsync({
-            supplier_kiotviet_id: supplierId,
-            cost_type_code: t.code,
-            default_value: Number(surchargeValues[t.code]) || 0,
-            note: surchargeNote.trim() || null,
-          })
-        )
-      );
-      toast.success('Đã lưu chi phí nhập cho supplier');
-      setEditingSurcharges(false);
-    } catch (e) {
-      toast.error('Lưu chi phí thất bại', { description: String(e) });
-    } finally {
-      setSavingSurcharges(false);
-    }
-  };
-
-  // Hủy edit — revert về giá trị từ DB
-  const handleCancelEditSurcharges = () => {
-    const next: Record<string, number> = {};
-    SURCHARGE_TYPES.forEach(t => {
-      const def = costDefaults.find(d => d.cost_type_code === t.code);
-      next[t.code] = def ? Number(def.default_value) || 0 : 0;
-    });
-    setSurchargeValues(next);
-    setSurchargeNote(savedNoteInfo.note ?? '');
-    setEditingSurcharges(false);
   };
 
   // Auto-select all products khi templates load xong
@@ -319,6 +294,7 @@ export const PurchaseOrderCreate = () => {
    */
   const handleSupplierSelect = (supplier: typeof form.selectedSupplier) => {
     form.removeAll();
+    resetSurcharges();
     form.setSelectedSupplier(supplier);
     form.setStep(2);
   };
@@ -329,6 +305,7 @@ export const PurchaseOrderCreate = () => {
    */
   const handleBackToStep1 = () => {
     form.removeAll();
+    resetSurcharges();
     form.setStep(1);
   };
 
@@ -337,7 +314,7 @@ export const PurchaseOrderCreate = () => {
    * submitLockRef chặn đồng bộ mọi click thừa (double-tap/bấm lại khi đang xử lý)
    */
   const handleSubmit = async () => {
-    if (submitLockRef.current) return;
+    if (submitLockRef.current || surchargesBlocked) return;
 
     // Validate form
     if (!form.validate()) {
@@ -362,12 +339,14 @@ export const PurchaseOrderCreate = () => {
       // Build payload cho Windmill flow create_purchase_order
       // Giá nhập KHÔNG gửi — script tự lấy latest PO price phía server.
       // is_draft luôn = 1 (nháp) — admin duyệt trên KiotViet portal.
-      const surcharges = SURCHARGE_TYPES.map(t => ({
-        code: t.code,
-        name: t.label,
-        value: Number(surchargeValues[t.code]) || 0,
-        isSupplierExpense: false,
-      })).filter(s => s.value > 0);
+      const surcharges = surchargeTypes
+        .map(t => ({
+          code: t.code,
+          name: t.label,
+          value: Number(surchargeValues[t.code]) || 0,
+          isSupplierExpense: false,
+        }))
+        .filter(s => s.value > 0);
 
       const payload = {
         supplier_code: form.selectedSupplier.code ?? '',
@@ -391,7 +370,7 @@ export const PurchaseOrderCreate = () => {
       };
 
       const result = await createPurchaseOrder(payload);
-      // Ghi lại chi phí vừa dùng: "lần gần nhất" + lịch sử (kèm po_code)
+      // Ghi lại chi phí vừa dùng vào lịch sử (kèm po_code)
       // (await để chắc chắn persist trước khi navigate; lỗi bên trong tự warn, không chặn)
       await captureSurcharges(result?.po_code ?? null);
       // Navigate về list sau khi tạo thành công
@@ -595,7 +574,20 @@ export const PurchaseOrderCreate = () => {
               {/* Chi phí nhập hàng (surcharges) — prefill từ default, cho override */}
               <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium">Chi phí nhập hàng</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium">Chi phí nhập hàng</p>
+                    {isAdmin && (
+                      // Mở tab mới để không mất đơn đang soạn
+                      <a
+                        href="/purchase-orders/supplier-costs"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-primary underline-offset-2 hover:underline"
+                      >
+                        Cấu hình mặc định
+                      </a>
+                    )}
+                  </div>
                   <div className="flex items-center gap-3">
                     {totalSurcharges > 0 && (
                       <span className="text-sm text-muted-foreground">
@@ -611,23 +603,19 @@ export const PurchaseOrderCreate = () => {
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7 text-green-600"
-                          onClick={handleSaveSurcharges}
-                          disabled={savingSurcharges}
-                          title="Lưu chi phí cho supplier (không tạo đơn)"
+                          onClick={() => setEditingSurcharges(false)}
+                          disabled={isSubmitting}
+                          title="Áp dụng cho đơn này"
                         >
-                          {savingSurcharges ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <Check className="h-4 w-4" />
-                          )}
+                          <Check className="h-4 w-4" />
                         </Button>
                         <Button
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7 text-muted-foreground"
-                          onClick={handleCancelEditSurcharges}
-                          disabled={savingSurcharges}
-                          title="Hủy"
+                          onClick={resetSurcharges}
+                          disabled={isSubmitting}
+                          title="Hủy, dùng lại chi phí mặc định"
                         >
                           <X className="h-4 w-4" />
                         </Button>
@@ -638,7 +626,7 @@ export const PurchaseOrderCreate = () => {
                         variant="ghost"
                         className="h-7 w-7"
                         onClick={() => setEditingSurcharges(true)}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || surchargesBlocked}
                         title="Chỉnh sửa chi phí"
                       >
                         <Pencil className="h-4 w-4" />
@@ -646,8 +634,30 @@ export const PurchaseOrderCreate = () => {
                     )}
                   </div>
                 </div>
+                {surchargesLoading && (
+                  <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Đang tải chi phí mặc định...
+                  </p>
+                )}
+                {surchargesFailed && (
+                  <div className="flex items-center gap-2 text-xs text-destructive">
+                    Không tải được chi phí mặc định.
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7"
+                      onClick={() => {
+                        refetchSurchargeTypes();
+                        refetchCostDefaults();
+                      }}
+                    >
+                      Thử lại
+                    </Button>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-3">
-                  {SURCHARGE_TYPES.map(t => (
+                  {visibleSurchargeTypes.map(t => (
                     <div key={t.code} className="space-y-1">
                       <div className="flex items-center justify-between gap-1">
                         <Label
@@ -681,11 +691,9 @@ export const PurchaseOrderCreate = () => {
                                   <button
                                     key={h.id}
                                     type="button"
+                                    disabled={isSubmitting}
                                     onClick={() =>
-                                      setSurchargeValues(prev => ({
-                                        ...prev,
-                                        [t.code]: h.value,
-                                      }))
+                                      setSurchargeValue(t.code, h.value)
                                     }
                                     className="flex w-full flex-col rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted"
                                     title="Bấm để điền giá trị này"
@@ -714,12 +722,7 @@ export const PurchaseOrderCreate = () => {
                       <CurrencyInput
                         id={`surcharge-${t.code}`}
                         value={surchargeValues[t.code] ?? 0}
-                        onValueChange={n =>
-                          setSurchargeValues(prev => ({
-                            ...prev,
-                            [t.code]: n,
-                          }))
-                        }
+                        onValueChange={n => setSurchargeValue(t.code, n)}
                         disabled={isSubmitting || !editingSurcharges}
                         readOnly={!editingSurcharges}
                         className={
@@ -732,35 +735,42 @@ export const PurchaseOrderCreate = () => {
                   ))}
                 </div>
 
-                {/* 1 note chung cho toàn bộ chi phí nhập */}
+                {/* Ghi chú của cấu hình mặc định (chỉ xem) */}
+                {savedNoteInfo.note && (
+                  <p className="text-xs text-muted-foreground">
+                    {savedNoteInfo.note}
+                    {savedNoteInfo.updatedAt && (
+                      <span className="text-muted-foreground/70">
+                        {' '}
+                        · cập nhật{' '}
+                        {new Date(savedNoteInfo.updatedAt).toLocaleDateString(
+                          'vi-VN'
+                        )}
+                      </span>
+                    )}
+                  </p>
+                )}
+                {/* Ghi chú riêng cho đơn này — chỉ lưu vào lịch sử */}
                 {editingSurcharges && isAdmin ? (
                   <Input
                     value={surchargeNote}
-                    onChange={e => setSurchargeNote(e.target.value)}
-                    placeholder="Ghi chú cho lần đổi chi phí (vd: tăng giá xăng)"
+                    onChange={e => {
+                      const note = e.target.value;
+                      updateOverride(prev => ({ ...prev, note }));
+                    }}
+                    placeholder="Ghi chú chi phí cho đơn này (vd: xe chạy thêm chuyến)"
                     disabled={isSubmitting}
                     className="h-8 text-xs"
                   />
                 ) : (
-                  savedNoteInfo.note && (
-                    <p className="text-xs text-muted-foreground">
-                      {savedNoteInfo.note}
-                      {savedNoteInfo.updatedAt && (
-                        <span className="text-muted-foreground/70">
-                          {' '}
-                          · lần trước{' '}
-                          {new Date(savedNoteInfo.updatedAt).toLocaleDateString(
-                            'vi-VN'
-                          )}
-                        </span>
-                      )}
-                    </p>
+                  surchargeNote.trim() && (
+                    <p className="text-xs">Đơn này: {surchargeNote.trim()}</p>
                   )
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Theo chi phí của đơn nhập gần nhất — tự ghi lại mỗi khi tạo
-                  đơn. Bấm bút chì để sửa, check để lưu lại cho supplier, X để
-                  hủy. Số 0 = không áp dụng.
+                  Điền sẵn theo chi phí mặc định của nhà cung cấp. Bấm bút chì
+                  để sửa riêng cho đơn này, check để áp dụng, X để dùng lại mặc
+                  định. Số 0 = không áp dụng.
                 </p>
               </div>
 
@@ -810,6 +820,7 @@ export const PurchaseOrderCreate = () => {
                     onClick={handleSubmit}
                     disabled={
                       isSubmitting ||
+                      surchargesBlocked ||
                       Object.keys(form.selectedProducts).length === 0
                     }
                   >

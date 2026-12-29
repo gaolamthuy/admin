@@ -88,6 +88,21 @@ export const PurchaseOrderList = () => {
                 variant="outline"
                 size="sm"
                 className="h-9 gap-1.5"
+                title="Chi phí NCC"
+                aria-label="Chi phí NCC"
+                onClick={() => navigate('/purchase-orders/supplier-costs')}
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                <span className="font-medium hidden sm:inline">
+                  Chi phí NCC
+                </span>
+              </Button>
+            )}
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5"
                 disabled={downloadPO.isPending}
                 onClick={() => downloadPO.mutate()}
               >
