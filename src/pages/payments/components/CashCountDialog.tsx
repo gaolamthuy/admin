@@ -143,16 +143,24 @@ export function CashCountDialog({
     let total = 0;
     let count = 0;
     let excludedTotal = 0;
+    const excludedItems: { amount: number; ref: string | null }[] = [];
     payments.forEach(p => {
       const amount = Number(p.amount) || 0;
       if (excludedIds.has(p.id)) {
         excludedTotal += amount;
+        excludedItems.push({ amount, ref: p.ref || p.momo_ref });
         return;
       }
       total += amount;
       count += 1;
     });
-    return { total, count, excluded: payments.length - count, excludedTotal };
+    return {
+      total,
+      count,
+      excluded: payments.length - count,
+      excludedTotal,
+      excludedItems,
+    };
   }, [payments, excludedIds]);
 
   const diff = useMemo(() => {
@@ -476,6 +484,7 @@ export function CashCountDialog({
                     count: transferSummary.count,
                     excluded_total: transferSummary.excludedTotal,
                     excluded_count: transferSummary.excluded,
+                    excluded_items: transferSummary.excludedItems,
                   },
                   kiotviet: data
                     ? { total_in: data.totalIn, total_out: data.totalOut }

@@ -18,6 +18,7 @@ export interface NotifyCashCountInput {
     count: number;
     excluded_total: number;
     excluded_count: number;
+    excluded_items: { amount: number; ref: string | null }[];
   };
   /** null khi không lấy được Sổ quỹ KiotViet */
   kiotviet: { total_in: number; total_out: number } | null;
